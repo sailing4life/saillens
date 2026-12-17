@@ -1,35 +1,67 @@
 'use strict';
 /* Preparation workspace, explicit analysis releases and a curated, immutable report. */
 const STUDIO=(()=>{
- const prep=[['setup','Log'],['events','Events'],['review','Fases'],['pairreview','Manoeuvreparen'],['cal','Kalibratie']];
- const modules=[['analysis','Overzicht'],['daycharts','Day charts'],['perf','Snelheid & VMG'],['xy','XY & correlaties'],['ml','Insights'],['man','Manoeuvres'],['prestart','Prestart'],['dist','Distributies'],['wind','Wind'],['summary','Tabellen'],['polar','Polar'],['sails','Zeilen']];
+ const prep=[['setup','Log'],['replay','Replay'],['events','Events'],['review','Fases'],['pairreview','Kalibratieparen'],['cal','Kalibratie']];
+ const modules=[['analysis','Overzicht'],['daycharts','Tijdgrafieken'],['perf','Snelheid & VMG'],['xy','XY & correlaties'],['ml','Insights'],['man','Manoeuvres'],['prestart','Prestart'],['dist','Verdelingen'],['wind','Wind'],['summary','Tabellen'],['polar','Polar'],['sails','Zeilen']];
  const analytical=new Set(modules.map(x=>x[0]));
  const S=()=>WF.session, safe=fn=>async(...a)=>{try{return await fn(...a);}catch(e){banner(e.message,true);}}, button=(text,fn,primary=false,attrs={})=>h('button',{type:'button',class:primary?'primary':'',onclick:fn,...attrs},text), help=t=>h('p',{class:'muted'},t);
  const local=t=>new Date(t+A.cfg.dispOff*36e5).toISOString().slice(0,19), fromLocal=t=>Date.parse(t+'Z')-A.cfg.dispOff*36e5;
- const latest=()=>S()?.analysisVersions?.at(-1), current=()=>!!latest()&&SL.preparationKey(latest().input)===SL.preparationKey(WF.snapshot());
+ const latest=()=>S()?.analysisVersions?.at(-1), current=()=>!!latest()&&SL.preparationKey(latest().input)===SL.preparationKey(WF.snapshot(false));
  let installing=false;
  function route(tab){if(!S())return tab; if(analytical.has(tab)){if(!current()){banner('Rond de voorbereiding af met ‘Sessie opslaan & analyseren’. Je eerdere report blijft bewaard.');return 'cal';}S().stage='analysis';}else if(prep.some(x=>x[0]===tab))S().stage='prepare';return tab;}
- function chrome(){
-  document.querySelectorAll('#nav .nav').forEach(b=>b.hidden=!['home','boat','season','report'].includes(b.dataset.tab));document.querySelectorAll('#nav h6').forEach(e=>e.hidden=true);$('#scope').hidden=true;
-  let top=$('#wf-flow');if(!top){top=h('div',{id:'wf-flow',class:'wf-flow noprint'});$('#panes').before(top);}top.replaceChildren();top.hidden=!S()||['home','boat','season'].includes(A.tab);if(top.hidden)return;
-  const analysis=analytical.has(A.tab)||A.tab==='report';
-  top.append(bar(h('span',{class:'eyebrow'},analysis?'ANALYSEWERKRUIMTE · '+(latest()?'SESSIEVERSIE '+latest().number:'REPORT'):'SESSIE VOORBEREIDEN'),analysis?button('Terug naar voorbereiding',()=>show('events')):button('Open opgeslagen analyse',()=>show('analysis'),false,{disabled:!current()}),button('Report ('+(S().reportItems?.length||0)+')',()=>show('report'))));
-  if(analysis)top.append(h('nav',{class:'wf-subnav bar','aria-label':'Analyseonderdelen'},modules.map(([id,label])=>button(label,()=>show(id),A.tab===id,{'aria-current':A.tab===id?'page':null}))));
-  else top.append(h('nav',{class:'wf-steps prep-steps','aria-label':'Voorbereidingsstappen'},prep.map(([id,label],i)=>button([h('span',{},String(i+1)),label],()=>show(id),false,{'aria-current':A.tab===id?'step':null}))));
+ function openAnalysis(target='analysis'){
+  if(!A.D)return show('setup');
+  if(current())return show(target);
+  const s=S(),needsBuild=!s.phaseBuild?.generated,rules={...SL.phaseDefaults(A.cfg),...s.phaseDraft};
+  const go=(tab,label)=>button(label,()=>show(tab),true);
+  let body;
+  if(s.calibrationChanged)body=[help('De instrumentinstelling veranderde. Kies in Log één tijdvak met dezelfde instelling.'),go('setup','Log bekijken')];
+  else if(SL.pendingCalibration(WF.snapshot(false)))body=[help('Er staat een kalibratievoorstel open. Pas het toe of neem de actieve kalibratie over bij Afronden.'),go('cal','Kalibratie bekijken')];
+  else if(!needsBuild&&s.phaseBuild.sourceKey!==SL.eventKey(WF.snapshot(false)))body=[help('Je indeling is gewijzigd. Maak de fases opnieuw om met de juiste tijden te rekenen.'),go('review','Fases bekijken')];
+  else {
+   const start=button(needsBuild?'Fases maken en analyse openen':'Analyseversie opslaan en openen',async()=>{
+    start.disabled=true;
+    try{
+     if(needsBuild)generate(rules,false,true);
+     await publish(target);
+    }catch(error){start.disabled=false;message.textContent=error.message;}
+   },true);
+   const message=h('p',{role:'alert'});
+   body=[help('Bekijk snelheid, VMG, wind, manoeuvres en polars. Je tijdselectie blijft actief.'),
+    help(needsBuild?'SailLens maakt fases van '+rules.phaseLen+' s met '+rules.phaseGap+' s tussenruimte voor '+({all:'de hele sessie',racing:'races',training:'trainingen',selection:'de selectie'}[rules.scope])+'.':'De bestaande fases en beoordelingen blijven behouden.'),
+    help('De analyse bewaart de actieve correcties in een nieuwe versie.'),
+    bar(start,button('Fase-instellingen',()=>show('review'))),message];
+  }
+  PrepDesk.dialog('Uitgebreide analyse',h('div',{},body));
  }
+ function chrome(){DeskUI.chrome(prep,modules,openAnalysis,latest()?.number);}
  function filteredD(){const D=A.D,f={...(S().analysisFilter||{}),range:S().selections.analysis};const mask=Uint8Array.from({length:D.n},(_,i)=>SL.sampleMatches(D,i,f)&&SL.performanceAllowed({start:iT(i),end:iT(i+1)},S().reviews));const allow=i=>mask[i];const ch={};for(const [k,a]of Object.entries(D.ch))ch[k]=Float64Array.from(a,(v,i)=>allow(i)?v:NaN);const out={...D,ch,phases:WF.filteredPhases(D.phases),mans:D.mans.filter(m=>allow(m.i))};out.legs=SL.buildLegs(out);out.sum=SL.summary(out);return out;}
- function analysisHeader(c){c.querySelectorAll('.wf-selection').forEach(e=>e.remove());const f=S().analysisFilter||={},change=(k,v)=>{S().analysisFilter={...f,[k]:v};A.ml={};WF.touch();show(A.tab);};const races=[...new Set(Array.from(A.D.L.race).filter(Boolean))].sort((a,b)=>a-b).map(String);
-  c.prepend(card('Selectie voor alle analyses',bar(field('Race',sel('analysis-race',['',...races],f.race||'',v=>change('race',v))),field('Zeil',sel('analysis-sail',['',...new Set([...A.D.L.sailNames,...(A.D.L.sailSlots||[]).flat()])],f.sail||'',v=>change('sail',v))),field('Vaarmodus',sel('analysis-mode',['',...SL.MODES],f.mode||'',v=>change('mode',v))),field('Boeg',sel('analysis-tack',['','Port','Stbd'],f.tack||'',v=>change('tack',v))),button('Filters wissen',()=>{S().analysisFilter={};S().selections.analysis=null;A.filt={sails:'',leg:'',tack:'',day:''};show(A.tab);})),WF.selectionBar()));
+ function analysisHeader(c){
+  c.querySelectorAll('.wf-selection').forEach(e=>e.remove());
+  const s=S(),f=s.analysisFilter||{},r=s.selections.analysis,options=phaseChoices(A.D);
+  function apply(next){s.analysisFilter=next;A.ml={};WF.touch();show(A.tab);}
+  const fields=Object.entries(phaseFilterLabels).map(([k,label])=>{
+   const values=options[k];
+   if(f[k]&&!values.includes(String(f[k])))values.push(String(f[k]));
+   const input=sel('analysis-'+k,['',...values],String(f[k]||''),value=>apply({...f,[k]:value}));
+   input.options[0].textContent='Alle';
+   if(f[k])input.classList.add('in-use');
+   return field(label,input);
+  });
+  const time=button(r?tstr(r.start)+' – '+tstr(r.end):'Hele sessie',()=>PrepDesk.dialog('Tijdvak instellen',WF.selectionBar()),false,{class:r?'in-use':'',title:'Kies tijdvak of bewaar als A/B'});
+  time.prepend(DeskUI.icon('clock'));
+  c.prepend(h('div',{class:'analysis-strip noprint','aria-label':'Analysefilters',role:'group'},
+   time,fields,button('Filters wissen',()=>{WF.resetTime();A.filt={sails:'',leg:'',tack:'',day:''};apply({});})));
  }
- async function publish(){const s=WF.snapshot();SL.validatePreparation(s,A.D);const signature=SL.preparationKey(s),versions=S().analysisVersions||(S().analysisVersions=[]),oldStage=S().stage,pushed=!latest()||SL.preparationKey(latest().input)!==signature;
+ async function publish(target='analysis'){const s=WF.snapshot();SL.validatePreparation(s,A.D);const signature=SL.preparationKey(s),versions=S().analysisVersions||(S().analysisVersions=[]),oldStage=S().stage,pushed=!latest()||SL.preparationKey(latest().input)!==signature;
   if(pushed)versions.push({number:(latest()?.number||0)+1,at:Date.now(),signature,input:SL.versionInput(s)});
-  S().stage='analysis';WF.touch();try{await WF.persist();}catch(e){if(pushed)versions.pop();S().stage=oldStage;throw e;}show('analysis');
+  S().stage='analysis';WF.touch();try{await WF.persist();}catch(e){if(pushed)versions.pop();S().stage=oldStage;throw e;}show(target);
  }
  function phaseChoices(D){
   return {
    race:[...new Set(D.L.race)].filter(Boolean).sort((a,b)=>a-b).map(String),
    sail:[...new Set([...D.L.sailNames,...(D.L.sailSlots||[]).flat()])].filter(Boolean),
-   mode:SL.MODES, tack:['Port','Stbd']
+   mode:[...SL.MODES], tack:['Port','Stbd']
   };
  }
  const phaseFilterLabels={race:'Race',sail:'Zeil',mode:'Vaarmodus',tack:'Boeg'};
@@ -61,13 +93,13 @@ const STUDIO=(()=>{
   const staged={...WF.snapshot(false),cfg,phaseBuild:{generated:true,rules:r}};
   return {D:WF.process(staged),cfg,rules:r};
  }
- function generate(rules,preview=false){
+ function generate(rules,preview=false,keepSelection=false){
   const {D,cfg,rules:base}=phaseResult(rules);
   if(preview)return D.phases.length;
   const s=S(),build={generated:true,rules:base,ranges:D.phases.map(p=>({start:p.t,end:iT(p.i1)})),diagnostics:D.phaseDiagnostics,at:Date.now()};
   if(s.phaseBuild?.quality)build.quality=SL.copy(s.phaseBuild.quality);
-  A.cfg=cfg;s.phaseBuild=build;build.sourceKey=SL.eventKey(WF.snapshot(false));s.phaseDraft=SL.copy(base);s.selections.analysis=null;s.reviewPage=0;
-  WF.recompute(D);show('review');
+  A.cfg=cfg;s.phaseBuild=build;build.sourceKey=SL.eventKey(WF.snapshot(false));s.phaseDraft=SL.copy(base);if(!keepSelection)s.selections.analysis=null;s.reviewPage=0;
+  WF.recompute(D);if(keepSelection)return;show('review');
   banner(D.phases.length+' basisfases gemaakt. Kies kwaliteitsfilters en beoordeel de fases die je voor kalibratie wilt gebruiken.');
  }
  function setPhaseQuality(filters){
@@ -200,7 +232,7 @@ const STUDIO=(()=>{
       h('label',{},h('input',{type:'checkbox',id:'pair-racing',checked:!!s.pairRaceOnly,onchange:e=>{s.pairRaceOnly=e.target.checked;refresh();}}),' Alleen tijdens races'));
   }
   if(!list.length){const {side,toolbar}=PrepDesk.mount(c,'Manoeuvres');filters(toolbar);side.append(help(s.pairRaceOnly?'Geen manoeuvres in deze selectie tussen een startschot en finish. Controleer de race-events of zet het filter uit.':'Geen manoeuvres van dit type gevonden.'),button('Naar events',()=>show('events')),button('Verder naar kalibratie',()=>show('cal')));return;}
-  let idx=list.findIndex(m=>SL.pairKey(D,m)===s.activePairKey);if(idx<0){idx=0;A.cur=list[0].i;s.viewport=[Math.max(D.i0,list[0].i-150),Math.min(D.i1,list[0].i+150)];}const m=list[idx],key=SL.pairKey(D,m);s.manoeuvrePairs||={};const pair=s.manoeuvrePairs[key]||(s.manoeuvrePairs[key]=RaceTools.suggest(D,m,s));s.activePairKey=key;const check=SL.inspectPair(D,pair,s.phaseBuild?.rules||D.cfg);
+  let idx=list.findIndex(m=>SL.pairKey(D,m)===s.activePairKey);if(idx<0){idx=0;A.cur=list[0].i;s.viewport=[Math.max(D.i0,list[0].i-150),Math.min(D.i1,list[0].i+150)];}const m=list[idx],key=SL.pairKey(D,m);const pair=WF.pairForReview(D,m);s.activePairKey=key;const check=SL.inspectPair(D,pair,s.phaseBuild?.rules||D.cfg);
   const go=n=>{
     const next=list[Math.max(0,Math.min(list.length-1,n))];
     s.activePairKey=SL.pairKey(D,next);s.deskMap={...s.deskMap,z:1,x:0,y:0};A.cur=next.i;
@@ -218,7 +250,7 @@ const STUDIO=(()=>{
   const reason=h('input',{id:'pair-reason',value:pair.reason||'',placeholder:'Optioneel, bijvoorbeeld windshift'});
   const last=idx===list.length-1;
   const decide=approved=>{
-    const previous={approved:!!pair.approved,rejected:!!pair.rejected,validation:!!pair.validation,reason:pair.reason||'',reviewedAt:pair.reviewedAt};
+    const previous=Object.fromEntries(['approved','rejected','validation','reason','reviewedAt'].map(k=>[k,pair[k]]));
     Object.assign(pair,{approved,rejected:!approved,validation:false,reason:reason.value.trim(),reviewedAt:Date.now()});
     s.lastPairDecision={key,previous};WF.touch();go(last?idx:idx+1);
   };
@@ -237,18 +269,31 @@ const STUDIO=(()=>{
    table(['Kanaal','Vóór ± σ','Na ± σ','Δ na − vóór'],['BSP','AWA','TWA','TWD','TWS','HDG','Heel'].filter(k=>D.ch[k]).map(k=>{const a=check.before,b=check.after,v=(a&&b)?((SL.ANG.test(k)||['TWA','AWA'].includes(k))?SL.w180(b.v[k]-a.v[k]):b.v[k]-a.v[k]):NaN;return [k,a?f1(a.v[k],2)+' ± '+f1(a.spread[k],2):'—',b?f1(b.v[k],2)+' ± '+f1(b.spread[k],2):'—',f1(v,2)];})),
    extended,card('Voortgang',help(`${SL.approvedPairs(D,s).length} bruikbare goedgekeurde paren. Overslaan heeft geen invloed op de manoeuvre-performanceanalyse.`),table(['Tijd','Manoeuvre','Beoordeling',''],list.map((x,i)=>{const q=s.manoeuvrePairs[SL.pairKey(D,x)];return [tstr(iT(x.i)),x.type,verdict(q),button('Open manoeuvre',()=>go(i))];}))));
  }
- function daycharts(){const c=pane('daycharts');c.append(h('h1',{},'Day charts'),help('Kaart, tijdlijn en kanalen van de opgeslagen sessie. De gedeelde selectie en filters bepalen welke meetpunten zichtbaar zijn.'));WF.timePanel(c);const channels=S().dayChannels||(S().dayChannels=['BSP','TWA','TWD'].filter(k=>A.D.ch[k]));const D=A.D,[lo,hi]=WF.rangeIndices();
-  for(let j=0;j<channels.length;j++){const k=channels[j],cv=h('canvas'),section=card('Tijdreeks · '+k,field('Kanaal '+(j+1),sel('day-channel-'+j,varList(),k,v=>{channels[j]=v;show('daycharts');})),cv);c.append(section);const a=D.ch[k],v=Array.from(a.subarray(lo,hi)).filter(fin),min=SL.quant(v,.01),max=SL.quant(v,.99);const p=plot(cv,{xr:[lo,hi],yr:fin(min)?[min-.2,max+.2]:[0,1],h:200,yl:k,xfmt:i=>tstr(iT(i)),xTickGap:110});const step=Math.max(1,Math.floor((hi-lo)/2000));p.line(Array.from({length:Math.ceil((hi-lo)/step)},(_,n)=>[lo+n*step,a[lo+n*step]]),SER(j));}
-  c.append(button('Extra tijdgrafiek',()=>{channels.push('BSP');show('daycharts');}));
+ function daycharts(){
+  const c=pane('daycharts'),D=A.D,[lo,hi]=WF.rangeIndices(),vars=varList();
+  WF.timePanel(c);
+  const channels=S().dayChannels||=['BSP','TWA','TWD'].filter(k=>D.ch[k]);
+  channels.forEach((k,j)=>{
+    const cv=h('canvas'),choices=vars.includes(k)?vars:[k,...vars];
+    const section=card('Tijdreeks · '+k,bar(
+      field('Kanaal '+(j+1),sel('day-channel-'+j,choices,k,v=>{channels[j]=v;show('daycharts');})),
+      button('Verwijder grafiek',()=>{channels.splice(j,1);show('daycharts');},false,{'aria-label':'Verwijder grafiek '+(j+1)})),cv);
+    c.append(section);
+    const trace=SL.timeTrace(D,k,lo,hi);
+    const p=plot(cv,{xr:[lo,hi],yr:trace.yr,h:200,yl:k,xfmt:i=>tstr(iT(i)),xTickGap:110});
+    if(fin(trace.min))p.line(trace.pts,SER(j),1.5);
+    else p.note(D.ch[k]?'Geen geldige waarden in dit tijdvak':'Kanaal ontbreekt. Kies een ander kanaal.',true);
+  });
+  c.append(button('Extra tijdgrafiek',()=>{channels.push(vars.find(v=>!channels.includes(v))||'BSP');show('daycharts');}));
  }
- function distributions(){const c=pane('dist'),s=S(),key=s.distVariable||'BSP',basis=s.distBasis||'seconds';c.append(h('h1',{},'Distributies'),bar(field('Variabele',sel('dist-variable',varList(),key,v=>{s.distVariable=v;show('dist');})),field('Basis',sel('dist-basis',['seconds','phases'],basis,v=>{s.distBasis=v;show('dist');}))),help(basis==='seconds'?'Alle geldige meetseconden binnen je selectie, inclusief minder goed gevaren stukken.':'Verdeling van de gemiddelden van jouw gegenereerde fases.'));
+ function distributions(){const c=pane('dist'),s=S(),key=s.distVariable||'BSP',basis=s.distBasis||'seconds';c.append(bar(field('Variabele',sel('dist-variable',varList(),key,v=>{s.distVariable=v;show('dist');})),field('Basis',sel('dist-basis',['seconds','phases'],basis,v=>{s.distBasis=v;show('dist');}))),help(basis==='seconds'?'Alle geldige meetseconden binnen je selectie, inclusief minder goed gevaren stukken.':'Verdeling van de gemiddelden van jouw gegenereerde fases.'));
   const D=A.D,values=basis==='phases'?WF.filteredPhases(D.phases).map(p=>p.v[key]):Array.from(D.ch[key].subarray(...WF.rangeIndices())),v=values.filter(fin);if(!v.length){c.append(help('Geen geldige waarden voor deze selectie.'));return;}const lo=SL.quant(v,0),hi=SL.quant(v,1),width=(hi-lo||1)/20,bins=Array.from({length:20},(_,i)=>({lo:lo+i*width,n:0}));v.forEach(x=>bins[Math.min(19,Math.floor((x-lo)/width))].n++);const cv=h('canvas');c.append(card('Verdeling · '+key,h('div',{class:'kpis'},kpi('Waarden',v.length),kpi('Mediaan',f1(SL.median(v),2)),kpi('10–90%',f1(SL.quant(v,.1),2)+' – '+f1(SL.quant(v,.9),2))),cv));const p=plot(cv,{xr:[lo,hi===lo?lo+1:hi],yr:[0,Math.max(...bins.map(b=>b.n))/v.length*100*1.1],h:280,xl:key,yl:'% van geldige waarden'});p.c.fillStyle=css('--s1');for(const b of bins)p.c.fillRect(p.X(b.lo),p.Y(b.n/v.length*100),Math.max(1,p.X(b.lo+width)-p.X(b.lo)-2),p.Y(0)-p.Y(b.n/v.length*100));
  }
- function prestart(){const c=pane('prestart'),D=A.D,filter=S().analysisFilter||{},range=S().selections.analysis,starts=SL.starts(D).filter(x=>(!filter.race||String(x.race)===filter.race)&&(!range||(iT(x.i)>=range.start&&iT(x.i)<range.end))&&SL.sampleMatches(D,x.i,{...filter,race:''}));c.append(h('h1',{},'Prestartanalyse'),help('Selecteer een startschot. De grafiek toont vijf minuten ervoor tot één minuut erna; de racefilter selecteert het startschot, niet alleen de seconden ná de start.'));if(!starts.length){c.append(help('Geen bruikbare startschoten in deze selectie. Voeg een startschot toe bij Events; minimaal 60 seconden data na het schot zijn nodig.'));return;}
+ function prestart(){const c=pane('prestart'),D=A.D,filter=S().analysisFilter||{},range=S().selections.analysis,starts=SL.starts(D).filter(x=>(!filter.race||String(x.race)===filter.race)&&(!range||(iT(x.i)>=range.start&&iT(x.i)<range.end))&&SL.sampleMatches(D,x.i,{...filter,race:''}));c.append(help('De filters bepalen welke startschoten je ziet. De grafiek loopt van vijf minuten voor tot één minuut na het schot.'));if(!starts.length){c.append(help('Geen bruikbare startschoten in deze selectie. Voeg een startschot toe bij Events; minimaal 60 seconden data na het schot zijn nodig.'));return;}
   let index=starts.findIndex(x=>x.i===S().startIndex);if(index<0)index=0;const x=starts[index];c.append(card('Starts',table(['Race','Tijd','BSP bij schot','Target %','Laatste 20 s %','Eerste 30 s %','95% bereikt',''],starts.map(a=>['R'+a.race,tstr(iT(a.i)),f1(a.bsp,2),f1(a.pct),f1(a.pre),f1(a.post),fin(a.t95)?a.t95+' s':'Niet binnen 3 min',button('Analyseer start',()=>{S().startIndex=a.i;show('prestart');})]))));
   RaceTools.startLine(c,D,x);const cv=h('canvas'),lo=Math.max(D.i0,x.i-300),hi=Math.min(D.i1,x.i+60);c.append(card('Race '+x.race+' · bootsnelheid rond het startschot',cv,help('T=0 is het startschot. Zonder gelogde startlijngegevens doen we geen uitspraak over afstand tot de lijn of OCS.')));const vals=Array.from(D.ch.BSP.subarray(lo,hi)).filter(fin),p=plot(cv,{xr:[lo-x.i,hi-x.i],yr:[0,(SL.quant(vals,1)||1)*1.15],h:300,xl:'Seconden ten opzichte van het schot',yl:'BSP kn'});p.line(Array.from({length:hi-lo},(_,j)=>[lo+j-x.i,D.ch.BSP[lo+j]]),css('--s1'));p.c.strokeStyle=css('--s2');p.c.beginPath();p.c.moveTo(p.X(0),p.pt);p.c.lineTo(p.X(0),p.H-p.pb);p.c.stroke();
  }
- function tables(){const c=pane('summary'),ps=WF.filteredPhases(A.D.phases);c.append(h('h1',{},'Fasetabellen'),card(ps.length+' fases in de gedeelde selectie',table(['Tijd','Race','Zeil','Boeg','Modus','BSP','TWS','TWA','VMG%'],ps.map(p=>[tstr(p.t),p.raceLeg,p.sails,p.tack,p.mode,f1(p.v.BSP,2),f1(p.v.TWS),f1(p.v.TWA),f1(p.v['VMG%'])])),button('Fases exporteren',()=>dl('SailLens-fases.csv',phasesCsv(ps)))));}
+ function tables(){const c=pane('summary'),ps=WF.filteredPhases(A.D.phases);c.append(card(ps.length+' fases in de gedeelde selectie',table(['Tijd','Race','Zeil','Boeg','Modus','BSP','TWS','TWA','VMG%'],ps.map(p=>[tstr(p.t),p.raceLeg,p.sails,p.tack,p.mode,f1(p.v.BSP,2),f1(p.v.TWS),f1(p.v.TWA),f1(p.v['VMG%'])])),button('Fases exporteren',()=>dl('SailLens-fases.csv',phasesCsv(ps)))));}
  function capture(section,tab,index){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');const clone=section.cloneNode(true);clone.querySelectorAll('.bar,.noprint,button,input,select,textarea').forEach(n=>n.remove());const originals=[...section.querySelectorAll('canvas')];let canvas=0;const blocks=[];
   for(const n of clone.querySelectorAll('h3,h4,p,table,canvas,.kpi')){if(n.closest('table')&&n.tagName!=='TABLE')continue;if(n.tagName==='CANVAS'){const source=originals[canvas++];if(source)blocks.push({type:'image',src:source.toDataURL('image/png')});}else if(n.tagName==='TABLE')blocks.push({type:'table',rows:[...n.rows].map(r=>[...r.cells].map(c=>c.textContent))});else blocks.push({type:/^H/.test(n.tagName)?'heading':'text',text:n.classList.contains('kpi')?[...n.children].map(x=>x.textContent).join(' · '):n.textContent});}
   return {id:SL.uid(),at:Date.now(),title:section.querySelector('h3')?.textContent||TITLE[tab],note:'',tab,cardIndex:index,version:latest().number,signature:latest().signature,filters:SL.copy(S().analysisFilter||{}),range:SL.copy(S().selections.analysis),settings:SL.copy({...WF.snapshot().ui,viewport:S().viewport,view:A.view,cur:A.cur,distVariable:S().distVariable,distBasis:S().distBasis,dayChannels:S().dayChannels,plotVariable:S().plotVariable,startLines:S().startLines,startIndex:S().startIndex,slowThreshold:S().slowThreshold,selections:S().selections}),blocks};
@@ -280,17 +325,16 @@ const STUDIO=(()=>{
  function report(){const c=pane('report'),s=S();if(!s){c.append(help('Open eerst een sessie.'));return;}s.reportItems||=[];const report=h('article',{class:'report studio-report'}),title=h('input',{value:s.reportTitle||s.name+' · debrief','aria-label':'Reporttitel',oninput:e=>{s.reportTitle=e.target.value;report.querySelector('h1').textContent=s.reportTitle;WF.touch();}});
   c.append(bar(field('Reporttitel',title),button('Print / PDF',()=>window.print(),true),button('Download report HTML',()=>{const out=report.cloneNode(true);out.querySelectorAll('.noprint,button,input,textarea').forEach(n=>n.remove());const html='<!doctype html><meta charset="utf-8"><title>SailLens report</title><style>body{font:15px system-ui;max-width:1100px;margin:40px auto;padding:20px}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:left}section{margin:30px 0;break-inside:avoid}.muted{color:#526274}</style>'+out.outerHTML;dl('SailLens-report.html',html);}),button('Verwijderd onderdeel herstellen',()=>{const item=s.reportTrash?.pop();if(item){s.reportItems.push(item);WF.touch();show('report');}},false,{disabled:!s.reportTrash?.length})),report);
   report.append(h('h1',{},s.reportTitle||s.name+' · debrief'),help(s.profile.name+' · '+s.reportItems.length+' geselecteerde onderdelen'),help('Grafieken en tabellen zijn vastgelegd bij toevoegen. Filters, tijdvak en sessieversie staan bij ieder onderdeel.'));
-  if(!s.reportItems.length)report.append(help('Je report is nog leeg. Open een analyse en kies bij een grafiek of tabel ‘Voeg toe aan report’.'),button('Naar analyses',()=>show('analysis'),true,{class:'noprint primary'}));
+  if(!s.reportItems.length)report.append(help('Je report is nog leeg. Open een analyse en kies bij een grafiek of tabel ‘Voeg toe aan report’.'),button('Naar analyses',()=>openAnalysis(),true,{class:'noprint primary'}));
   s.reportItems.forEach((item,i)=>{const sec=h('section',{class:'rsec studio-report-item'}),note=h('textarea',{class:'note noprint',placeholder:'Conclusie en actiepunt',value:item.note||'','aria-label':'Toelichting '+(i+1),oninput:e=>{item.note=e.target.value;text.textContent=item.note;WF.touch();}}),text=h('p',{class:'report-note'},item.note||'');note.value=item.note||'';
    sec.append(h('h2',{},item.title),help('Sessieversie '+item.version+' · vastgelegd '+new Date(item.at).toLocaleString('nl-NL')+' · '+(item.range?dstr(item.range.start)+' – '+dstr(item.range.end):'hele sessie')),help('Filters: '+Object.entries(item.filters||{}).filter(([,v])=>v).map(([k,v])=>k+' = '+v).join(' · ')),item.signature!==latest()?.signature||!current()?h('p',{class:'wf-notice noprint'},'De voorbereiding of sessieversie is veranderd. Dit onderdeel bewaart het eerdere resultaat.'):'');renderBlocks(sec,item.blocks);sec.append(text,note,bar(button('Omhoog',()=>{[s.reportItems[i-1],s.reportItems[i]]=[item,s.reportItems[i-1]];WF.touch();show('report');},false,{disabled:i===0}),button('Omlaag',()=>{[s.reportItems[i+1],s.reportItems[i]]=[item,s.reportItems[i+1]];WF.touch();show('report');},false,{disabled:i===s.reportItems.length-1}),button('Vernieuwen met huidige sessieversie',safe(()=>refreshReport(item)),false,{disabled:!current()}),button('Vorige reportversie herstellen',()=>restoreReport(item),false,{disabled:!item.history?.length}),button('Verwijder onderdeel',()=>{(s.reportTrash||=[]).push(s.reportItems.splice(i,1)[0]);WF.touch();show('report');})));report.append(sec);});
   if(s.analysisVersions?.length)c.append(card('Opgeslagen sessieversies',table(['Versie','Opgeslagen','Fases','Kalibratieversie',''],s.analysisVersions.map(v=>[v.number,new Date(v.at).toLocaleString('nl-NL'),v.input.phaseBuild?.ranges?.length||0,v.input.calibrationHistory.length,button('Open als aparte sessie',safe(()=>WF.openVersion(v.number)))]))));
  }
- function init(){if(installing)return;installing=true;for(const [id,title]of [['pairreview','Manoeuvreparen'],['daycharts','Day charts'],['dist','Distributies'],['prestart','Prestart']]){TITLE[id]=title;DAYONLY.add(id);if(!$('#t-'+id))$('#panes').append(h('div',{class:'tabpane',id:'t-'+id,hidden:''}));}
-  R.events=EventDesk.render;R.pairreview=pairs;R.daycharts=daycharts;R.dist=distributions;R.prestart=prestart;R.summary=tables;R.report=report;TITLE.review='Fases';TITLE.ml='Insights';
+ function init(){if(installing)return;installing=true;for(const [id,title]of [['pairreview','Kalibratieparen'],['daycharts','Tijdgrafieken'],['dist','Verdelingen'],['prestart','Prestart'],['replay','Replay']]){TITLE[id]=title;DAYONLY.add(id);if(!$('#t-'+id))$('#panes').append(h('div',{class:'tabpane',id:'t-'+id,hidden:''}));}
+  R.replay=Replay.render;R.events=EventDesk.render;R.pairreview=pairs;R.daycharts=daycharts;R.dist=distributions;R.prestart=prestart;R.summary=tables;R.report=report;TITLE.review='Fases';TITLE.ml='Insights';TITLE.report='Rapport';TITLE.setup='Log';
   const cal=R.cal;R.cal=()=>{cal();if(A.D&&S().calibrationStep==='Afronden')readiness($('#t-cal'));};
   const review=R.review;R.review=()=>{review();phaseControls();};
-  const setup=R.setup;R.setup=()=>{setup();const c=$('#t-setup'),time=[...c.querySelectorAll('.card')].find(n=>n.querySelector('h3')?.textContent==='Track & tijdreeks');if(time){const selection=c.querySelector('.wf-selection');c.insertBefore(time,c.children[1]);if(selection)c.insertBefore(selection,time);}};
-  for(const [id]of modules){const render=R[id];R[id]=()=>{const full=A.D;if(!full)return;try{if(id!=='prestart')A.D=filteredD();render();}finally{A.D=full;}const c=$('#t-'+id);analysisHeader(c);reportButtons(c);};}
+  for(const [id]of modules){const render=R[id];R[id]=()=>{const full=A.D;if(!full)return;try{if(id!=='prestart')A.D=filteredD();if(id==='analysis')render(full);else render();}finally{A.D=full;}const c=$('#t-'+id);analysisHeader(c);reportButtons(c);};}
  }
  return {init,route,chrome,publish,generate,setPhaseQuality,current,pairs,report,capture,refreshReport,restoreReport};
 })();

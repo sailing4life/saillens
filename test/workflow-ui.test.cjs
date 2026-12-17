@@ -16,13 +16,13 @@ async function app(indexedDB=new IDBFactory()){
   w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({measureText:t=>({width:String(t).length*7})},{get:(x,k)=>x[k]||(()=>{}),set:(x,k,v)=>(x[k]=v,true)});
  }});
  const w=dom.window;const $=s=>w.document.querySelector(s);for(let n=0;n<200&&!$('#new-boat-name');n++)await pause(10);assert.ok($('#new-boat-name'),'workspace initialized');
- const click=async name=>{const buttons=[...w.document.querySelectorAll('button')];const b=buttons.find(b=>b.textContent===name&&!b.closest('[hidden]'));assert.ok(b,'Button: '+name);b.click();await pause(30);if(name==='Bekijk voorbeeld')for(let n=0;n<200&&w.eval('A.tab')!=='events';n++)await pause(10);};
+ const click=async name=>{const buttons=[...w.document.querySelectorAll('button')];const b=buttons.find(b=>b.textContent===name&&!b.closest('[hidden]'));assert.ok(b,'Button: '+name);b.click();await pause(30);if(name==='Bekijk voorbeeld')for(let n=0;n<200&&w.eval('A.tab')!=='replay';n++)await pause(10);};
  const fill=(s,value)=>{$(s).value=value;$(s).dispatchEvent(new w.Event('input',{bubbles:true}));$(s).dispatchEvent(new w.Event('change',{bubbles:true}));};
  return {dom,w,$,click,fill,errors,indexedDB,run:code=>w.eval(code),close:()=>w.close()};
 }
 test('complete demo workflow: review, draft/apply/revert, formulas, notes, reload and boat isolation',async()=>{
  const a=await app();try{
-  await a.click('Bekijk voorbeeld');assert.equal(a.run('A.tab'),'events');assert.equal(a.run('A.D.phases.length'),0);a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');assert.ok(a.run('A.D.phases.length')>100);
+  await a.click('Bekijk voorbeeld');assert.equal(a.run('A.tab'),'replay');assert.equal(a.run('A.D.phases.length'),0);a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');assert.ok(a.run('A.D.phases.length')>100);
   a.run("show('review')");await a.click('Getoonde selectie goedkeuren');assert.equal(a.run('SL.calibrationPhases(A.D,WF.session.reviews).length'),40);
   a.run("WF.session.selections.analysis={start:A.raw.t0+100000,end:A.raw.t0+500000};A.view={z:2,x:4,y:7};show('cal')");
   const before=a.run('A.D.ch.BSP[200]');a.fill('#draft-bspK','1.05');assert.equal(a.run('A.D.ch.BSP[200]'),before);
@@ -630,6 +630,296 @@ test('bulk TWA suggestions require reviewed local pairs and cannot stack on a dr
   await a.click('Voorstel toepassen');
   const angles=JSON.parse(a.run('JSON.stringify([A.D.ch.TWA[100],A.D.ch.TWA[300],A.D.ch.TWD[100],A.D.ch.TWD[300]])'));
   assert.deepEqual(angles,[-47,47,0,0]);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+
+test('replay opens before phase generation, compares legs and carries selection into saved analysis',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');
+  assert.equal(a.run('A.tab'),'replay');
+  assert.equal(a.run('A.D.phases.length'),0);
+  await a.click('R1 · 1');
+  const r1=a.run('JSON.stringify(WF.session.selections.analysis)');
+  assert.equal(a.run('WF.rangeIndices()[0]'),300);
+  assert.equal(a.run('A.cur'),300);
+  await a.click('Bewaar A');await a.click('Rakken');await a.click('R1 · 3');await a.click('Bewaar B');
+  assert.equal(a.run('JSON.stringify(WF.session.selections.A)'),r1);
+  assert.match(a.$('.replay-list').textContent,/B − A/);
+  const expectedA=a.$('.replay-list tbody tr:nth-child(2) td:nth-child(2)').textContent;
+  const r3=a.run('JSON.stringify(WF.session.selections.B)');
+  assert.notEqual(r3,r1);
+  await a.click('Grafieken');a.fill('#replay-channel-3','Heel');await a.click('Toepassen');
+  assert.equal(a.run('WF.session.replayChannels.join()'),'BSP,TWS,Heel');
+  await a.click('Analyse');await a.click('Fases maken en analyse openen');
+  for(let n=0;n<100&&a.run('A.tab')!=='analysis';n++)await pause(10);
+  assert.equal(a.run('A.tab'),'analysis');
+  assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),r3);
+  assert.equal(a.$('.compare-reference tbody tr td:nth-child(2)').textContent,expectedA);
+  assert.equal(a.run('WF.session.analysisVersions.length'),1);
+  assert.ok(a.run('A.D.phases.length')>100);
+  await a.click('Replay');await a.click('Reset');await a.click('Manoeuvres');
+  a.fill('#turn-sort','Meeste verlies');a.fill('#turn-type','Tack');
+  const first=a.$('.replay-list tbody tr');assert.match(first.textContent,/Tack/);
+  first.querySelector('button').click();
+  assert.equal(a.run('WF.rangeIndices()[1]-WF.rangeIndices()[0]'),91);
+  assert.equal(a.run('A.cur-WF.rangeIndices()[0]'),30);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('replay: single cursor click preserves the selected leg, dragging selects a smaller interval',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  const strip=a.$('.desk-strip'),before=a.run('JSON.stringify(WF.session.selections.analysis)');
+  strip.onpointerdown({offsetX:240});strip.onpointerup({offsetX:240});
+  assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),before);
+  strip.onpointerdown({offsetX:240});strip.onpointermove({offsetX:450});strip.onpointerup({offsetX:450});
+  assert.notEqual(a.run('JSON.stringify(WF.session.selections.analysis)'),before);
+  assert.match(a.$('.replay-range').textContent,/Selectie/);
+  await a.click('Reset');assert.equal(a.run('WF.session.selections.analysis'),null);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('two reversed map clicks select the inclusive sample range and replay follows the saved session',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  const map=a.$('.desk-map');
+  const loc=i=>a.run('(()=>{const geo=drawMap(document.createElement("canvas"),{w:700,h:320,view:WF.session.deskMap,range:WF.rangeIndices(),bounds:(()=>{const g=mapGeom(A.D),[lo,hi]=WF.rangeIndices(),b=v=>[Math.min(...v.slice(lo,hi)),Math.max(...v.slice(lo,hi))];return {bx:b(g.x),by:b(g.y)}})()});return {offsetX:geo.X('+i+'),offsetY:geo.Y('+i+')}})()');
+  await a.click('Selecteer op track');
+  for(const i of [525,435]){const pt=loc(i);map.onpointerdown(pt);map.onpointerup(pt);}
+  assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);
+  assert.equal(a.$('#replay-track-select').getAttribute('aria-pressed'),'false');
+  await a.run('WF.persist()');a.run("show('home')");await a.click('Replay');
+  assert.equal(a.run('A.tab'),'replay');
+  assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+
+test('linked XY on a leg: brush, table, time selection, matched A/B traces and saved layout',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');await a.click('XY-plot');
+  assert.match(a.$('.xy-context').textContent,/21 fases/);
+  const before=a.run('JSON.stringify(WF.session.selections.analysis)');
+  const canvas=a.$('.xy-canvas');
+  canvas.onpointerdown({offsetX:0,offsetY:0});
+  canvas.onpointermove({offsetX:550,offsetY:260});canvas.onpointerup({offsetX:550,offsetY:260});
+  assert.match(a.$('.xy-info').textContent,/Kader · 21/);
+  assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),before);
+  await a.click('Wis kader');await a.click('Tabel');
+  a.$('.xy-table tbody button').click();
+  assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[300,330]);
+  assert.equal(a.run('A.cur'),314);
+  await a.click('Snellere referentie');assert.match(a.$('dialog').textContent,/VMG/);
+  assert.equal(a.run('WF.session.selections.A'),null);
+  await a.click('Vergelijk als A en B');
+  assert.equal(a.run('WF.session.replayPanel'),'A/B');
+  assert.equal(a.run('WF.session.selections.A.start'),a.run('iT(300)'));
+  assert.ok(a.run('WF.session.selections.B.start>iT(330)'));
+  a.fill('#ab-channel','Heel');assert.equal(a.$('#ab-channel').value,'Heel');
+  a.$('.ab-plot .xy-canvas').dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  assert.match(a.$('.ab-head span').textContent,/\+1 s/);
+  a.$('.divider-y').dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));
+  assert.equal(a.run('WF.session.replayLayout.strip'),39);
+  assert.equal(a.run('A.D.phases.length'),0);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('linked XY filters can be reset and saved phase mode leaves approved phases untouched',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run("STUDIO.generate(SL.phaseDefaults(A.cfg));show('replay')");
+  const before=a.run('JSON.stringify(WF.session.phaseBuild)');
+  await a.click('XY-plot');a.fill('#xy-duration','saved');assert.equal(a.$('#xy-duration').value,'saved');
+  a.fill('#xy-x','abs_heel');a.fill('#xy-y','BSP');
+  await a.click('Filters');a.fill('#xy-minWind','45');a.fill('#xy-maxWind','10');
+  await a.click('Filters toepassen');assert.match(a.$('dialog [role=alert]').textContent,/ondergrens/);
+  a.fill('#xy-maxWind','50');await a.click('Filters toepassen');
+  assert.match(a.$('.desk-side').textContent,/Geen volledige fases/);
+  await a.click('Standaardwaarden');assert.ok(a.$('.xy-canvas'));
+  assert.equal(a.run('JSON.stringify(WF.session.phaseBuild)'),before);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('XY brushing compares a subset and exports only its phases, then cursor keys select one interval',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');await a.click('XY-plot');
+  const cv=a.$('.xy-canvas');
+  cv.onpointerdown({offsetX:0,offsetY:0});cv.onpointerup({offsetX:310,offsetY:260});
+  const n=Number(a.$('.xy-info b').textContent.split(' · ')[1]);assert.ok(n>1&&n<21);
+  await a.click('Vergelijk met rest');assert.match(a.$('dialog').textContent,/Overig/);await a.click('Sluiten');
+  a.run('window.exported=null;dl=(name,data)=>{window.exported=data}');
+  await a.click('CSV');assert.equal(a.w.exported.split('\r\n').length,n+1);
+  assert.match(a.w.exported,/TWS · kn/);
+  const key=k=>cv.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:k,bubbles:true}));
+  key('Escape');key('ArrowRight');key('Enter');
+  assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[330,360]);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+
+test('home preview has no side effects and the workspace keeps the selected leg between panels',async()=>{
+ const a=await app();try{
+  assert.ok(a.$('.session-preview canvas'));assert.equal(a.run('WF.library.sessions.length'),0);
+  assert.equal(a.run('A.D==null'),true);
+  assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'home');
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  const range=a.run('JSON.stringify(WF.session.selections.analysis)');
+  const wasCompact=a.$('body').classList.contains('compact');
+  a.$('#toggle-rail').click();assert.equal(a.$('body').classList.contains('compact'),!wasCompact);
+  a.fill('#trace-profile','Wind');assert.equal(a.run('WF.session.replayChannels.join()'),'TWS,TWD,TWA,HDG');
+  await a.click('Metingen');
+  const first=a.$('.meter-grid tbody tr'),avg=first.cells[2].textContent;
+  assert.match(first.cells[0].textContent,/TWS/);
+  const slider=a.$('#desk-scrubber');
+  a.fill('#desk-scrubber',String(+slider.value+19));
+  assert.equal(first.cells[1].textContent,a.run('f1(A.D.ch.TWS[A.cur],2)'));
+  assert.equal(first.cells[2].textContent,avg);
+  a.fill('.replay-list input[type=search]','Heel');assert.ok(first.hidden);
+  await a.click('Heel');
+  assert.equal(a.run('WF.session.replayChannels.join()'),'TWS,TWD,TWA,Heel');
+  await a.click('Fases');
+  assert.ok(a.$('#review-reason'));
+  assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),range);
+  assert.ok(a.$('#t-review .divider-x'));
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('jump to a specialist view via search, keep preparation checks and reset filters',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'k',metaKey:true,bubbles:true}));
+  a.fill('.view-search input','VMG');
+  a.$('.view-results button').click();
+  assert.ok(a.$('dialog[aria-label="Uitgebreide analyse"]'));
+  await a.click('Fases maken en analyse openen');
+  for(let n=0;n<100&&a.run('A.tab')!=='perf';n++)await pause(10);
+  assert.equal(a.run('A.tab'),'perf');
+  assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'perf');
+  a.fill('#analysis-tack','Port');
+  assert.equal(a.$('.analysis-strip #analysis-tack.in-use').value,'Port');
+  await a.click('Prestart');assert.equal(a.$('#analysis-tack').value,'Port');
+  await a.click('Filters wissen');
+  assert.equal(a.run('WF.session.selections.analysis'),null);
+  assert.equal(a.$('.analysis-strip .in-use'),null);
+  assert.equal(a.run('WF.session.analysisVersions.length'),1);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('day overview navigates between races independently of the inspector and keeps map labels',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('Metingen');
+  a.fill('#map-numbers','60');
+  a.$('.day-band button[aria-label^="R2.1 "]').click();
+  assert.equal(a.run('WF.session.replayRace'),'2');
+  assert.equal(a.run('WF.session.replayPanel'),'Metingen');
+  assert.equal(a.$('#map-numbers').value,'60');
+  assert.equal(a.$('.day-band button[aria-pressed=true]').textContent,'R2.1');
+  await a.click('Alle rakken');assert.equal(a.run('WF.session.viewport'),null);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('first session accepts a log together with the boat name',async()=>{
+ const a=await app();try{
+  const log=['Time,BSP,TWA,TWS',...Array.from({length:120},(_,i)=>new Date(Date.UTC(2026,1,1,10,0,i)).toISOString()+',6,45,12')].join('\n');
+  const picker=a.$('#first-files');
+  Object.defineProperty(picker,'files',{value:[{name:'first.csv',text:async()=>log}]});
+  picker.dispatchEvent(new a.w.Event('change',{bubbles:true}));
+  a.fill('#new-boat-name','Trial 1');await a.click('Boot toevoegen');
+  for(let n=0;n<100&&a.run('A.tab')!=='replay';n++)await pause(10);
+  assert.equal(a.run('A.tab'),'replay');assert.equal(a.run('A.raw.n'),120);
+  assert.equal(a.run('WF.session.profile.name'),'Trial 1');
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+
+test('time dialog saves edited times directly, handles invalid ranges inline and resets zoom',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  const local=i=>a.run('dstr(iT('+i+')).replace(" ","T")');
+  const before=a.run('JSON.stringify(WF.session.selections.analysis)');
+  for(const [letter,start] of [['A',410],['B',510]]){
+    await a.click('Tijdvak');
+    a.fill('#range-from',local(start));a.fill('#range-to',local(start-1));
+    await a.click('Bewaar als '+letter);
+    assert.ok(a.$('dialog .range-error').textContent);assert.equal(a.run('WF.session.selections.'+letter),null);
+    a.fill('#range-to',local(start+60));await a.click('Bewaar als '+letter);
+    assert.equal(a.run('WF.session.selections.'+letter+'.start'),a.run('iT('+start+')'));
+    assert.equal(a.run('WF.session.selections.'+letter+'.end'),a.run('iT('+(start+60)+')'));
+    assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),before);
+  }
+  await a.click('Tijdvak');await a.click('Hele sessie');
+  assert.equal(a.run('WF.session.viewport'),null);
+  assert.equal(a.run('WF.session.selections.analysis'),null);
+  assert.equal(a.run('WF.session.selections.B.start'),a.run('iT(510)'));
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('shared mode wins over local modes, and clearing filters restores the whole graph',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
+  a.run('STUDIO.generate(SL.phaseDefaults(A.cfg),false,true)');await a.run('STUDIO.publish()');
+  await a.click('Filters wissen');
+  assert.equal(a.run('WF.session.viewport'),null);
+  await a.click('Snelheid & VMG');
+  assert.ok(a.$('#pf-mode'));
+  a.fill('#analysis-mode','Downwind');
+  assert.equal(a.$('#pf-mode'),null);
+  assert.ok(a.$('#t-perf canvas'));
+  await a.click('XY & correlaties');
+  assert.equal(a.$('#xy-mode'),null);
+  assert.match(a.$('#t-xy .cols').textContent,/downwind/);
+  await a.click('Filters wissen');assert.ok(a.$('#xy-mode'));
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('viewing calibration suggestions keeps the saved analysis current until an actual decision',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
+  await a.click('Replay');await a.click('Kalibratieparen');
+  assert.ok(a.$('#pair-before-start'));
+  await a.click('Volgende manoeuvre');
+  assert.ok(a.run('STUDIO.current()'));
+  await a.click('Analyse');
+  assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.viewport'),null);
+  assert.equal(a.run('WF.session.analysisVersions.length'),1);
+  await a.click('Replay');await a.click('Kalibratieparen');await a.click('Afwijzen & volgende');
+  assert.equal(a.run('STUDIO.current()'),false);
+  assert.equal(a.run('Object.values(WF.snapshot().manoeuvrePairs).filter(p=>p.rejected).length'),1);
+  await a.click('Besluit herstellen');assert.equal(a.run('STUDIO.current()'),true);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('saved comparison counts valid samples, wraps TWD deltas and tolerates missing graph channels',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');
+  a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
+  a.run(`WF.session.selections.A={start:iT(400),end:iT(410)};
+         WF.session.selections.B={start:iT(500),end:iT(510)};
+         A.D.ch.TWD.fill(359,400,410);A.D.ch.TWD.fill(1,500,510);
+         A.D.ch.TWD[403]=NaN;show('analysis')`);
+  const twd=[...a.w.document.querySelectorAll('.compare-reference tbody tr')].find(row=>row.cells[0].textContent.startsWith('TWD'));
+  assert.deepEqual([...twd.cells].slice(1).map(cell=>cell.textContent),['359.00','1.00','+2.00','9','10']);
+  a.run("WF.session.dayChannels=['UnknownChannel'];show('daycharts')");
+  assert.ok(a.$('#day-channel-0'));a.fill('#day-channel-0','BSP');
+  assert.equal(a.run('WF.session.dayChannels[0]'),'BSP');
+  await a.click('Verwijder grafiek');assert.equal(a.run('WF.session.dayChannels.length'),0);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('mobile drawer returns focus on escape, and resizing keeps the debrief draft',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');
+  a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
+  a.run("show('analysis')");
+  a.fill('#debrief-note','Tack 3 opnieuw bekijken');
+  a.w.matchMedia=q=>({matches:q.includes('850px'),addEventListener(){}});
+  const toggle=a.$('#toggle-rail'),work=a.$('.work');
+  toggle.click();assert.equal(work.inert,true);
+  assert.equal(a.w.document.activeElement,a.$('#find-view'));
+  a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(work.inert,false);assert.equal(a.w.document.activeElement,toggle);
+  Object.defineProperty(work,'clientWidth',{value:600});
+  a.w.dispatchEvent(new a.w.Event('resize'));await pause(240);
+  assert.equal(a.$('#debrief-note').value,'Tack 3 opnieuw bekijken');
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });

@@ -2,6 +2,8 @@
 /* SailLens UI infrastructure: DOM helpers, canvas plotting, colour scales, reusable blocks. */
 const $ = (s, r = document) => r.querySelector(s);
 function h(tag, attrs, ...kids) { const e = document.createElement(tag); for (const k in attrs || {}) { const v = attrs[k]; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'html') e.innerHTML = v; else if (k === 'style') e.style.cssText = v; else if (v !== false && v != null) e.setAttribute(k, v); } for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c); return e; }
+const replayUnit=k=>k.endsWith('%')?'%':/^(TWS|MWS|CUR_RATE|BSP|VMG|SOG|AWS|Target_BSP|Polar_BSP|BSP-SOG|ΔBSP|ΔVMG)$/.test(k)?'kn':
+    SL.ANG.test(k)||/^(absTWA|absAWA|TWA|AWA|MWA|abs_heel|abs_rudder|Heel|Rudder|Trim|Leeway|ΔTWA|Target_TWA)$/.test(k)?'°':'';
 const fin = Number.isFinite, f1 = (v, d = 1) => fin(v) ? v.toFixed(d) : '–';
 const A = { scope: 'day', S: null, SP: [], SK: new Set(), sdays: null, raw: null, events: null, polar: null, cfg: { ...SL.DEF, dispOff: 0 }, D: null, cur: 0, demo: false, files: {}, filt: { sails: '', leg: '', tack: '', day: '' }, tab: 'setup', playing: false, speed: 30 };
 const pad2 = n => String(n).padStart(2, '0');
@@ -85,6 +87,15 @@ const field = (lab, ctl) => h('label', { class: 'field' }, h('span', {}, lab), c
 /* ---- phase filtering ---- */
 function phases(mode) { const f = A.filt; return pool().filter(p => (!f.day || !season() || p.day === f.day) && (!mode || mode === 'All' || p.mode === mode || (mode === 'Reaching' && p.mode === 'BroadReaching')) && (!f.sails || p.sails === f.sails) && (!f.leg || p.raceLeg === f.leg || (f.leg === 'Racing' && p.race)) && (!f.tack || p.tack === f.tack)); }
 function filterBar(redraw) {
+  // Avoid a second tack/sail selector below the shared analysis filters.
+  // Keep old local filters visible until the user resets them.
+  if(!season()&&WF.session&&!A.filt.tack&&!A.filt.sails){
+    const legs=[...new Set(pool().map(p=>p.raceLeg).filter(v=>v&&v!=='-'))];
+    if(A.filt.leg&&!legs.includes(A.filt.leg)&&A.filt.leg!=='Racing')legs.push(A.filt.leg);
+    const input=sel('f-leg',['','Racing',...legs],A.filt.leg,v=>{A.filt.leg=v;redraw();});
+    input.options[0].textContent='Alle';input.options[1].textContent='Alleen races';
+    return [field('Rak',input)];
+  }
   const u = k => [...new Set(pool().map(k))].sort();
   return (season() ? [field('Day', sel('f-day', [''].concat(u(p => p.day)), A.filt.day, v => { A.filt.day = v; redraw(); }))] : []).concat([field('Sails', sel('f-sails', [''].concat(u(p => p.sails)), A.filt.sails, v => { A.filt.sails = v; redraw(); })),
     field('Race / leg', sel('f-leg', ['', 'Racing'].concat(u(p => p.raceLeg).filter(x => x !== '-')), A.filt.leg, v => { A.filt.leg = v; redraw(); })),
@@ -178,7 +189,7 @@ function blkPerf(c, mode, by) {
 /* track map */
 function mapGeom(D,raw=false){return TrackMap.geometry(D,raw); }
 function drawMap(cv, o) {
-  const D = A.D, G = mapGeom(D,o.rawTrack), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 520, dp = window.devicePixelRatio || 1;
+  const D = o.data||A.D, G = mapGeom(D,o.rawTrack), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 520, dp = window.devicePixelRatio || 1;
   cv.width = W * dp; cv.height = H * dp; cv.style.height = H + 'px'; const c = cv.getContext('2d'); c.setTransform(dp, 0, 0, dp, 0, 0); c.fillStyle = css('--water'); c.fillRect(0, 0, W, H);
   if (!G || !fin(G.bx[0])) { c.fillStyle = css('--muted'); c.font = '13px ' + css('--font'); c.fillText('Geen geldige GPS-posities in dit log.', 20, 30); return null; }
   const v = o.view, rot=(o.bearing||0)*SL.D2R, co=Math.cos(rot), si=Math.sin(rot);
@@ -193,9 +204,19 @@ function drawMap(cv, o) {
   const nm = sc / 60, stepNm = nm > 200 ? 0.25 : nm > 60 ? 1 : nm > 12 ? 5 : 20; c.strokeStyle = o.tiles?alpha(css('--grid'),.35):css('--grid'); c.lineWidth = 1; c.beginPath(); for (let gx = (W / 2) % (nm * stepNm); gx < W; gx += nm * stepNm) { c.moveTo(gx, 0); c.lineTo(gx, H); } for (let gy = (H / 2) % (nm * stepNm); gy < H; gy += nm * stepNm) { c.moveTo(0, gy); c.lineTo(W, gy); } c.stroke();
   c.fillStyle = css('--muted'); c.font = '10px ' + css('--font'); c.textAlign = 'left'; c.fillText('grid ' + stepNm + ' nm · ' + (o.bearing==null?'North up':'Wind up '+Math.round(o.bearing)+'°'), 8, H - 8);
   const [lo,hi]=o.range||[D.i0,D.i1];
-  const a = D.ch[o.v], vals = []; for (let i = lo; i < hi; i += 7) if (a && fin(a[i]) && D.ch.BSP[i] > 1) vals.push(a[i]); const S = a ? scale(o.v, vals) : null;
+  const a = D.ch[o.v], vals = []; for (let i = lo; i < hi; i += 7) if (a && fin(a[i]) && D.ch.BSP[i] > 1) vals.push(a[i]); const S = a&&vals.length ? scale(o.v, vals) : null;
   const NB = 24, buckets = Array.from({ length: NB + 1 }, () => []), bk = val => !fin(val) ? NB : Math.max(0, Math.min(NB - 1, Math.floor((val - S.lo) / ((S.hi - S.lo) || 1) * NB)));
   for (let i = lo + 1; i < hi; i++) { if (!fin(G.x[i]) || !fin(G.x[i - 1])) continue; buckets[S ? bk(a[i]) : 0].push(i); }
+  // Put the selection behind the track so its encoded values and boat stay legible.
+  if(o.selection){
+    const [start,end]=o.selection;
+    c.beginPath();let active=false;
+    for(let i=Math.max(start,lo);i<Math.min(end,hi);i++){
+      if(!fin(X(i))||!fin(Y(i))){active=false;continue;}
+      if(active)c.lineTo(X(i),Y(i));else c.moveTo(X(i),Y(i));active=true;
+    }
+    c.strokeStyle=alpha(css('--accent'),.28);c.lineWidth=9;c.stroke();
+  }
   c.lineWidth = 3; c.lineCap = 'round';
   buckets.forEach((b, k) => { if (!b.length) return; c.strokeStyle = !S ? css('--s1') : k === NB ? css('--muted') : S.col(S.lo + (k + 0.5) / NB * (S.hi - S.lo)); c.beginPath(); for (const i of b) { c.moveTo(X(i - 1), Y(i - 1)); c.lineTo(X(i), Y(i)); } c.stroke(); });
   const phaseLabels=new Set();
@@ -221,8 +242,9 @@ function drawMap(cv, o) {
   for (const m of D.mans) { if(m.i<lo||m.i>=hi||!fin(G.x[m.i]))continue; c.fillStyle = css('--surface'); c.strokeStyle = css('--ink'); c.lineWidth = 1.5; c.beginPath(); c.arc(X(m.i), Y(m.i), 3.5, 0, 7); c.fill(); c.stroke(); }
   let ly = -99, lx = -99; for (const e of D.L.list) { if (!e.label || e.i < lo || e.i >= hi || !fin(G.x[e.i])) continue; const x = X(e.i), y = Y(e.i), race = e.type !== 'SailsUp'; c.fillStyle = race ? css('--ink') : css('--surface'); c.strokeStyle = css('--ink'); c.lineWidth = 1.5; c.beginPath(); c.rect(x - 4, y - 4, 8, 8); c.fill(); c.stroke(); if (Math.abs(y - ly) < 12 && Math.abs(x - lx) < 80) continue; ly = y; lx = x; const t = e.label; c.lineWidth = 3; c.strokeStyle = css('--surface'); c.strokeText(t, x + 8, y); c.fillStyle = css('--ink'); c.fillText(t, x + 8, y); }
   // wind arrow (mean TWD, arrow points downwind)
-  if (D.sum.TWD) { const t = (D.sum.TWD.avg + D.magVar) * SL.D2R - rot, ax = W - 46, ay = 48, dx = -Math.sin(t), dy = Math.cos(t); c.strokeStyle = c.fillStyle = css('--ink2'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(ax - dx * 24, ay - dy * 24); c.lineTo(ax + dx * 20, ay + dy * 20); c.stroke(); c.beginPath(); c.moveTo(ax + dx * 28, ay + dy * 28); c.lineTo(ax + dx * 14 - dy * 7, ay + dy * 14 + dx * 7); c.lineTo(ax + dx * 14 + dy * 7, ay + dy * 14 - dx * 7); c.fill(); c.font = '600 11px ' + css('--font'); c.textAlign = 'center'; c.fillText('TWD ' + D.sum.TWD.avg.toFixed(0) + '°', ax, ay + 42); }
-  if (S) { const lw = 150, lx0 = 12, ly0 = 26; c.fillStyle = alpha(css('--surface'), 0.85); c.fillRect(4, 4, lw + 16, 50); for (let k = 0; k < lw; k++) { c.fillStyle = S.col(S.lo + k / lw * (S.hi - S.lo)); c.fillRect(lx0 + k, ly0, 1.5, 9); } c.fillStyle = css('--ink'); c.font = '600 11px ' + css('--font'); c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(o.v, lx0, 9); c.font = '10px ' + css('--font'); c.fillStyle = css('--ink2'); c.fillText(f1(S.lo), lx0, ly0 + 12); c.textAlign = 'right'; c.fillText(f1(S.hi), lx0 + lw, ly0 + 12); }
+  const wind=D.ch.TWD?SL.cmean(D.ch.TWD.subarray(lo,hi)):NaN;
+  if (fin(wind)) { const t = (wind + D.magVar) * SL.D2R - rot, ax = W - 46, ay = 48, dx = -Math.sin(t), dy = Math.cos(t); c.strokeStyle = c.fillStyle = css('--ink2'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(ax - dx * 24, ay - dy * 24); c.lineTo(ax + dx * 20, ay + dy * 20); c.stroke(); c.beginPath(); c.moveTo(ax + dx * 28, ay + dy * 28); c.lineTo(ax + dx * 14 - dy * 7, ay + dy * 14 + dx * 7); c.lineTo(ax + dx * 14 + dy * 7, ay + dy * 14 - dx * 7); c.fill(); c.font = '600 11px ' + css('--font'); c.textAlign = 'center'; c.fillText('Ø TWD ' + wind.toFixed(0) + '°', ax, ay + 42); }
+  if (S) { const lw = 150, lx0 = 12, ly0 = 26; c.fillStyle = alpha(css('--surface'), 0.85); c.fillRect(4, 4, lw + 16, 50); for (let k = 0; k < lw; k++) { c.fillStyle = S.col(S.lo + k / lw * (S.hi - S.lo)); c.fillRect(lx0 + k, ly0, 1.5, 9); } c.fillStyle = css('--ink'); c.font = '600 11px ' + css('--font'); c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(o.v+(replayUnit(o.v)&&!o.v.endsWith('%')?' · '+replayUnit(o.v):''), lx0, 9,lw); c.font = '10px ' + css('--font'); c.fillStyle = css('--ink2'); c.fillText(f1(S.lo), lx0, ly0 + 12); c.textAlign = 'right'; c.fillText(f1(S.hi), lx0 + lw, ly0 + 12); }
   for(const [lo,hi,color] of o.highlights||[]) {
     c.beginPath(); c.lineWidth=5; c.strokeStyle=color; let active=false;
     for(let i=Math.max(D.i0,lo);i<Math.min(D.i1,hi);i++){
@@ -230,6 +252,22 @@ function drawMap(cv, o) {
       if(active)c.lineTo(X(i),Y(i));else c.moveTo(X(i),Y(i));active=true;
     }
     c.stroke();
+  }
+  // Sample at a fixed time interval, with decluttering in screen coordinates.
+  if(a&&Number.isInteger(o.numbers)&&o.numbers>0){
+    const used=new Set();
+    c.font='600 11px '+css('--mono');c.textBaseline='middle';c.textAlign='left';
+    for(let i=lo;i<hi;i+=o.numbers){
+      const x=X(i),y=Y(i);
+      if(!fin(a[i])||!fin(x)||!fin(y)||x<0||x>W-62||y<12||y>H-25||
+        (x<180&&y<70)||(x>W-135&&y<108))continue;
+      const col=Math.floor(x/60),row=Math.floor(y/19),key=col+','+row;
+      if(used.has(key))continue;
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)used.add((col+dx)+','+(row+dy));
+      const text=f1(a[i],replayUnit(o.v)==='kn'?2:1),width=c.measureText(text).width+8;
+      c.fillStyle=alpha(css('--surface'),.93);c.fillRect(x+5,y-8,width,16);
+      c.fillStyle=css('--ink');c.fillRect(x-1.6,y-1.6,3.2,3.2);c.fillText(text,x+9,y);
+    }
   }
   const boat=(i,ctx=c)=>{
   if (i != null && fin(G.x[i])) { const x = X(i), y = Y(i), hd = ((D.ch.HDG ? D.ch.HDG[i] + D.magVar : D.ch.COG ? D.ch.COG[i] : 0) || 0) * SL.D2R; ctx.save(); ctx.translate(x, y); ctx.rotate(hd-rot); ctx.fillStyle = css('--accent'); ctx.strokeStyle = css('--surface'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(7, 9); ctx.lineTo(0, 5); ctx.lineTo(-7, 9); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }

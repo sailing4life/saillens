@@ -133,5 +133,5 @@ const EventDesk=(()=>{
     const extra=h('details',{},h('summary',{},'Manoeuvre handmatig plaatsen'));side.append(extra);RaceTools.turnControls(extra);
     side.append(bar(button('Events exporteren',()=>dl('SailLens-events.ev.xml',SL.eventsXml(ev))),button('Ongedaan maken',()=>{const undo=WF.session.eventUndo,previous=undo.pop();try{commit(previous,false);}catch(e){undo.push(previous);banner(e.message,true);}},{disabled:!WF.session.eventUndo?.length})),button('Verder naar fases',()=>show('review'),{class:'primary'}));
   }
-  return {render,context};
+  return {render,context,add:()=>editor(evEnsure())};
 })();

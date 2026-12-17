@@ -30,8 +30,8 @@ const WF = (() => {
   // View state is saved on each device. Moving the cursor or opening a tab
   // should not advance a shared revision and conflict with an edit elsewhere.
   const deviceView = ['tab','ui','cur','view','stage','viewport','viewportPairKey','deskMap',
-    'deskEvent','deskList','mapTiles','mapPhases','rawTrack','playSpeed','pairTraceMode',
-    'activePairKey','reviewPage','plotVariable'];
+    'deskEvent','deskList','mapNumbers','mapTiles','mapPhases','rawTrack','playSpeed','pairTraceMode',
+    'activePairKey','reviewPage','plotVariable','replayPanel','replayChannels','replayOrder','replayType','replayRace','xyReplay','replayLayout','compareChannel'];
   function contentKey(s, b) {
     const {raw, sources, analysisVersions, updated, staleReviews, phaseDraft, ...data} = s;
     for (const key of deviceView) delete data[key];
@@ -42,16 +42,30 @@ const WF = (() => {
     return JSON.stringify([b, data, rules, sources.map(({text, ...source}) => source),
       (analysisVersions || []).map(({input, ...version}) => version)]);
   }
+  // Opening the pair inspector should not create a new analysis revision.
+  // Leave suggestions in the working set, and only persist them after an edit.
+  const pairPreviews=new WeakMap();
+  function pairForReview(D,m){
+    const pairs=session.manoeuvrePairs||={},key=SL.pairKey(D,m);
+    if(!pairs[key]){
+      const pair=RaceTools.suggest(D,m,session);
+      pairPreviews.set(pair,JSON.stringify(pair));
+      pairs[key]=pair;
+    }
+    return pairs[key];
+  }
   function snapshot(clone=true) {
     if (!session) return null;
     const s = { ...session, raw: A.raw, events: A.events, polar: A.polar ? { rows: A.polar.rows, src: A.polar.src } : null, chart: A.chart,
       cfg: A.cfg, calib: A.calib || SL.CAL0, files: A.files, cur: A.cur, view: A.view,
       tab: ['home', 'boat', 'season'].includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
       ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
+    if(s.manoeuvrePairs)s.manoeuvrePairs=Object.fromEntries(Object.entries(s.manoeuvrePairs).filter(([,p])=>
+      !pairPreviews.has(p)||pairPreviews.get(p)!==JSON.stringify(p)));
     return clone ? structuredClone(s) : s;
   }
   function status() {
-    const e = $('#wf-save'); if (e) { e.textContent = saveMessage; e.className = dirty ? 'chip dirty' : 'chip'; }
+    const e = $('#wf-save'); if (e) { e.textContent = saveMessage; e.title=saveMessage; e.dataset.state=/^Niet opgeslagen|niet beschikbaar/.test(saveMessage)?'error':dirty?'busy':'ok'; e.className = dirty ? 'chip dirty' : 'chip'; }
     if ($('#dirty')) $('#dirty').hidden = true;
   }
   function touch() {
@@ -150,7 +164,7 @@ const WF = (() => {
     entries.push(['workspace',next], ['session:' + incoming.id,incoming], metaEntry);
     // Enqueue the local session and its matching remote revision atomically.
     // Keep the UI stable until the transaction commits.
-    const main = $('#panes'), nav = $('#nav'), toolbar = $('.topbar'), flow = $('#wf-flow');
+    const main = $('#panes'), nav = $('#rail'), toolbar = $('.topbar'), flow = $('#wf-flow');
     const panels = [main,nav,toolbar,flow,...document.querySelectorAll('dialog[open]:not([data-cloud-dialog])')].filter(Boolean);
     panels.forEach(el => el.inert = true);
     try {
@@ -195,9 +209,24 @@ const WF = (() => {
     const b = library.boats.find(x => x.id === boatId); if (!b) throw new Error('Kies eerst een boot.');
     const s = SL.newSession(b, demo ? 'Voorbeeldtraining' : 'Training ' + new Date().toLocaleDateString('nl-NL'));
     if (demo) { const d = SL.demo(); Object.assign(s, { raw: d.raw, events: d.events, polar: { rows: d.polar.rows, src: 'file' }, demo: true }); s.cfg.evOff = 2; s.cfg.dispOff = 2; s.files.log = 'Synthetische voorbeelddata'; }
-    loading = true; adopt(s, process(s)); loading = false; touch(); await persist(); show(demo?'events':'setup');
+    loading = true; adopt(s, process(s)); loading = false; touch(); await persist(); show(demo?'replay':'setup');
+  }
+  function resetZoom(){
+    session.viewport=null;session.viewportPairKey=null;session.replayRace='';
+    session.deskMap={z:1,x:0,y:0,bearing:session.deskMap?.bearing};
+    A.view={z:1,x:0,y:0};
+  }
+  function resetTime(){
+    session.selections.analysis=null;selectedKey=null;A.ml={};resetZoom();
   }
   function resolve(tab) {
+    if(session?.viewportPairKey&&tab!=='pairreview'){
+      resetZoom();
+      if(session.selections.analysis){
+        const [lo,hi]=rangeIndices();
+        if(A.cur<lo||A.cur>=hi)A.cur=lo;
+      }
+    }
     if(tab==='chart') { selectedKey=null; if(A.D) session.viewport=[Math.max(A.D.i0,A.cur-90),Math.min(A.D.i1,A.cur+120)]; tab=session?.stage==='analysis'?'daycharts':'events'; }
     if(tab==='phases')tab='review';
     return typeof STUDIO!=='undefined'?STUDIO.route(tab):tab;
@@ -276,7 +305,7 @@ const WF = (() => {
         b.sails=[...new Map([...(b.sails||[]),...staged.events.sails].map(v=>[v.name,v])).values()];
         staged.profile.sails=SL.copy(b.sails);
       }
-      adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log'||x.kind==='ev')?'events':'setup');
+      adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log')?'replay':D && items.some(x=>x.kind==='ev')?'events':'setup');
       banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.`);
     } catch (e) { banner(e.message, true); }
   }
@@ -309,11 +338,42 @@ const WF = (() => {
     const local = t => new Date(t + A.cfg.dispOff * 36e5).toISOString().slice(0, 19);
     const from = h('input', { type: 'datetime-local', step: 1, value: local(iT(i0)), id: 'range-from' });
     const to = h('input', { type: 'datetime-local', step: 1, value: local(iT(i1)), id: 'range-to' });
-    return h('div', { class: 'wf-selection noprint' }, h('div', { class: 'bar' }, h('b', {}, selected ? 'Actieve selectie' : 'Hele sessie'),
-      field('Van', from), field('Tot', to), btn('Selecteer', () => { const a = Date.parse(from.value + 'Z') - A.cfg.dispOff * 36e5, b = Date.parse(to.value + 'Z') - A.cfg.dispOff * 36e5; if (!fin(a) || !fin(b) || b <= a || a < iT(D.i0) || b > iT(D.i1)) return banner('Kies een geldig tijdvak binnen deze sessie.', true); session.selections.analysis = { start: a, end: b }; A.cur = (a - A.raw.t0) / 1000; touch(); show(A.tab); }),
-      btn('Hele sessie', () => { session.selections.analysis = null; selectedKey = null; show(A.tab); }),
-      ['A', 'B'].map(k => btn('Bewaar als ' + k, () => { session.selections[k] = { start: iT(i0), end: iT(i1) }; touch(); show(A.tab); }))),
-      help(`${dur(i1 - i0)} geselecteerd · zoomen verplaatst alleen het beeld. Kalibratiereferenties worden apart goedgekeurd.`));
+    const info=help(''),error=h('p',{class:'range-error',role:'alert'});
+    function readRange(){
+      const start=Date.parse(from.value+'Z')-A.cfg.dispOff*36e5;
+      const end=Date.parse(to.value+'Z')-A.cfg.dispOff*36e5;
+      if(!fin(start)||!fin(end)||end<=start||start<iT(D.i0)||end>iT(D.i1)||
+          !Number.isInteger((start-D.raw.t0)/1000)||!Number.isInteger((end-D.raw.t0)/1000))return null;
+      return {start,end};
+    }
+    function preview(){
+      const range=readRange();
+      info.textContent=range?dur((range.end-range.start)/1000)+' · Eindtijd valt buiten de selectie.':'';
+      error.textContent='';
+    }
+    function save(key){
+      const range=readRange();
+      if(!range){
+        error.textContent='Kies een begin en een latere eindtijd binnen '+dstr(iT(D.i0))+' – '+dstr(iT(D.i1))+' in hele seconden.';
+        return;
+      }
+      session.selections[key]=range;
+      if(key==='analysis'){
+        A.cur=(range.start-D.raw.t0)/1000;selectedKey=null;A.ml={};
+        const [lo,hi]=rangeIndices(range),vp=session.viewport;
+        if(vp&&(lo<vp[0]||hi>vp[1]))resetZoom();
+      }
+      touch();show(A.tab);
+    }
+    for(const input of [from,to]){
+      input.min=local(iT(D.i0));input.max=local(iT(D.i1));
+      input.addEventListener('input',preview);
+    }
+    preview();
+    return h('div',{class:'wf-selection noprint'},bar(h('b',{},selected?'Actieve selectie':'Hele sessie'),
+      field('Van',from),field('Tot',to),btn('Selecteer',()=>save('analysis'),true),
+      btn('Hele sessie',()=>{resetTime();show(A.tab);}),
+      ['A','B'].map(k=>btn('Bewaar als '+k,()=>save(k)))),error,info);
   }
   function timePanel(container) {
     if (!A.D) return;
@@ -324,53 +384,136 @@ const WF = (() => {
     const graphBox = h('div', { class: 'wf-graphbox', hidden: mobileView === 'Kaart' }, strip);
     const box = card('Track & tijdreeks', viewControls, h('div', { class: 'wf-timeviews' }, mapBox, graphBox)); container.append(box);
     let geo, p, drag, mapDrag;
+    const lo=Math.max(D.i0,vp[0]),hi=Math.min(D.i1,vp[1]);
+    const trace=SL.timeTrace(D,key,lo,hi);
+    const limits=session.selections.analysis?rangeIndices():null;
     const cursor = h('input', { type: 'range', min: D.i0, max: D.i1 - 1, value: A.cur, 'aria-label': 'Tijdcursor', oninput: e => { A.cur = +e.target.value; draw(); } });
     const readout = h('span');
     function draw() {
       if (!mapBox.hidden) {
-        geo = drawMap(map, { v: key, cur: A.cur, view: A.view, h: 330 });
-        const r = session.selections.analysis;
-        if (geo && r) { const [lo, hi] = rangeIndices(r), c = map.getContext('2d'); c.strokeStyle = css('--ink'); c.lineWidth = 5; c.beginPath(); let on = false; for (let i = lo; i < hi; i++) { if (!fin(geo.X(i)) || !fin(geo.Y(i))) { on = false; continue; } on ? c.lineTo(geo.X(i), geo.Y(i)) : c.moveTo(geo.X(i), geo.Y(i)); on = true; } c.stroke(); }
+        geo=drawMap(map,{data:D,v:key,cur:A.cur,view:A.view,h:330,selection:limits});
       }
       if (!graphBox.hidden) {
-        const a = D.ch[key], lo = Math.max(D.i0, vp[0]), hi = Math.min(D.i1, vp[1]), vals = a ? Array.from(a.subarray(lo, hi)).filter(fin) : [], min = SL.quant(vals, A.tab==='pairreview'?0:.01), max = SL.quant(vals, A.tab==='pairreview'?1:.99), pad = (max - min) * .12 || 1;
-        p = plot(strip, { xr: [lo, hi], yr: fin(min) ? [min - pad, max + pad] : [0, 1], h: 330, yl: key, xfmt: i => tstr(iT(i)), xTickGap: 110, pb: 30 });
+        p=plot(strip,{xr:[lo,hi],yr:trace.yr,h:330,yl:key,xfmt:i=>tstr(iT(i)),xTickGap:110,pb:30});
         for (const r of Object.values(session.reviews).filter(r => r.invalid)) { p.c.fillStyle = alpha(css('--bad'), .18); p.c.fillRect(p.X((r.start - A.raw.t0) / 1000), p.pt, (r.end - r.start) / 1000 * (p.W - p.pl - p.pr) / (hi - lo), p.H - p.pt - p.pb); }
         if(A.tab==='pairreview' && session.activePairKey){const q=session.manoeuvrePairs?.[session.activePairKey];for(const [r,col]of [[q?.before,'--s1'],[q?.after,'--s3']])if(r){p.c.fillStyle=alpha(css(col),.15);p.c.fillRect(p.X((r.start-A.raw.t0)/1000),p.pt,(r.end-r.start)/1000*(p.W-p.pl-p.pr)/(hi-lo),p.H-p.pt-p.pb);}}
         if (session.selections.analysis) { const [a, b] = rangeIndices(); p.c.fillStyle = alpha(css('--accent'), .16); p.c.fillRect(p.X(a), p.pt, p.X(b) - p.X(a), p.H - p.pt - p.pb); }
-        if (a) { const step = Math.max(1, Math.floor((hi - lo) / 1800)); const pts = []; for (let i = lo; i < hi; i += step) pts.push([i, a[i]]); p.line(pts, css('--s1')); }
+        if(fin(trace.min))p.line(trace.pts,css('--s1'),1.5);
+        else p.note('Geen geldige waarden in dit tijdvak',true);
         p.c.strokeStyle = css('--ink'); p.c.beginPath(); p.c.moveTo(p.X(A.cur), p.pt); p.c.lineTo(p.X(A.cur), p.H - p.pb); p.c.stroke();
       }
       readout.textContent = tstr(iT(A.cur)) + ' · ' + key + ' ' + f1(D.ch[key]?.[A.cur], 2); cursor.value = A.cur;
     }
     box.append(cursor, bar(readout, btn('Zoom op selectie', () => { session.viewport = rangeIndices(); show(A.tab); }), btn('Volledig beeld', () => { session.viewport = null; A.view = { z: 1, x: 0, y: 0 }; show(A.tab); }), btn('Kaart +', () => { A.view.z = Math.min(80, A.view.z * 1.4); draw(); touch(); }), btn('Kaart −', () => { A.view.z = Math.max(.5, A.view.z / 1.4); draw(); touch(); })), help('Klik voor de tijdcursor; sleep in de grafiek voor een selectie. Versleep de kaart om te pannen. De selectie is ook met de tijdvelden instelbaar.'));
-    const at = e => Math.max(D.i0, Math.min(D.i1, Math.round(p.xr[0] + (e.offsetX - p.pl) / (p.W - p.pl - p.pr) * (p.xr[1] - p.xr[0]))));
-    strip.addEventListener('pointerdown', e => { if (!p) return; drag = at(e); strip.setPointerCapture(e.pointerId); });
-    strip.addEventListener('pointerup', e => { if (drag == null) return; const end = at(e); A.cur = Math.min(D.i1 - 1, end); if (Math.abs(end - drag) > 2) session.selections.analysis = { start: iT(Math.min(end, drag)), end: iT(Math.max(end, drag)) }; drag = null; selectedKey = null; show(A.tab); });
-    map.addEventListener('pointerdown', e => { mapDrag = { x: e.offsetX, y: e.offsetY, vx: A.view.x, vy: A.view.y }; map.setPointerCapture(e.pointerId); });
+    const at = e => Math.max(p.xr[0], Math.min(p.xr[1], Math.round(p.xr[0] + (e.offsetX - p.pl) / (p.W - p.pl - p.pr) * (p.xr[1] - p.xr[0]))));
+    strip.addEventListener('pointerdown', e => { if (!p) return; drag = at(e); strip.setPointerCapture?.(e.pointerId); });
+    strip.addEventListener('pointerup', e => { if (drag == null) return; const end = at(e); A.cur=Math.min(p.xr[1]-1,end);
+      if(Math.abs(end-drag)>2){
+        const lo=Math.min(end,drag),hi=Math.max(end,drag);
+        session.selections.analysis={start:iT(lo),end:iT(hi)};A.cur=Math.min(hi-1,end);A.ml={};
+      } drag = null; selectedKey = null; show(A.tab); });
+    strip.addEventListener('pointercancel',()=>{drag=null;});
+    map.addEventListener('pointercancel',()=>{mapDrag=null;});
+    map.addEventListener('pointerdown', e => { mapDrag = { x: e.offsetX, y: e.offsetY, vx: A.view.x, vy: A.view.y }; map.setPointerCapture?.(e.pointerId); });
     map.addEventListener('pointermove', e => { if (!mapDrag) return; const dx = e.offsetX - mapDrag.x, dy = e.offsetY - mapDrag.y; if (Math.abs(dx) + Math.abs(dy) > 5) { mapDrag.moved = true; A.view.x = mapDrag.vx - dx / A.view.z; A.view.y = mapDrag.vy - dy / A.view.z; draw(); } });
     map.addEventListener('pointerup', e => { if (geo && !mapDrag?.moved) { let best = -1, dist = 900; for (let i = D.i0; i < D.i1; i++) { const d = (geo.X(i) - e.offsetX) ** 2 + (geo.Y(i) - e.offsetY) ** 2; if (d < dist) { best = i; dist = d; } } if (best >= 0) A.cur = best; } mapDrag = null; draw(); touch(); });
-    draw();
+    DeskUI.observe(box.querySelector('.wf-timeviews'),draw);
   }
   function home() {
     const c = pane('home'), name = h('input', { id: 'new-boat-name', placeholder: 'Bijvoorbeeld Cape 31', 'aria-label': 'Nieuwe bootnaam' });
     const file = h('input', { type: 'file', accept: '.json', hidden: '', onchange: e => e.target.files[0] && importFiles([e.target.files[0]]) });
-    c.append(h('div', { class: 'wf-hero' }, h('div', {}, h('span', { class: 'eyebrow' }, 'SAILLENS / WORKSPACE'), h('h1', {}, 'Van log naar inzicht.'), help('Kies je boot, beoordeel de data en maak van iedere sessie een bruikbare debrief.')), btn('Projectbackup', safe(exportProject))),
-      card('Jouw boten', h('div', { class: 'wf-boats' }, library.boats.map(b => h('article', { class: 'wf-boat' }, h('span', { class: 'eyebrow' }, 'BOOTPROFIEL · V' + b.revision), h('h2', {}, b.name), help(library.sessions.filter(s => s.boatId === b.id).length + ' sessies · ' + b.formulas.length + ' eigen variabelen'), bar(btn('Nieuwe sessie', safe(() => create(b.id)), true), btn('Instellingen', () => { WF.editBoatId = b.id; show('boat'); }))))),
-        bar(field('Nieuwe boot', name), btn('Boot toevoegen', safe(async () => { const b = SL.newBoat(name.value); library.boats.push(b); touch(); await persist(); await create(b.id); }), true))),
-      card('Recente sessies', library.sessions.length ? table(['Boot', 'Sessie', 'Begintijd log', 'Laatst bewerkt', ''], [...library.sessions].sort((a, b) => b.updated - a.updated).map(s => [library.boats.find(b => b.id === s.boatId)?.name || 'Boot', s.name, s.start ? new Date(s.start).toISOString().slice(0, 16).replace('T', ' ') : 'Nog geen log', new Date(s.updated).toLocaleString('nl-NL'), btn('Open sessie', safe(() => open(s.id)))])) : help('Je eerste sessie verschijnt hier zodra je een boot toevoegt.'),
-        bar(btn('Project importeren', () => file.click()), file, btn('Bekijk voorbeeld', safe(async () => { let b = library.boats.find(b => b.example); if (!b) { b = SL.newBoat('Voorbeeldboot'); b.example = true; library.boats.push(b); } await create(b.id, true); })), btn('Opslaan opnieuw proberen', safe(persist)))),
-      help('Open een sessie en kies ‘Online sessie’ om op een andere computer verder te werken. Met ‘Projectbackup’ exporteer je alle lokale boten en sessies.'));
+    const example=btn('Bekijk voorbeeld',safe(async()=>{
+      let b=library.boats.find(b=>b.example);
+      if(!b){b=SL.newBoat('Voorbeeldboot');b.example=true;library.boats.push(b);}
+      await create(b.id,true);
+    }));
+    const rows=[...library.sessions].sort((a,b)=>b.updated-a.updated).map(s=>[
+      library.boats.find(b=>b.id===s.boatId)?.name||'Boot',s.name,
+      s.start!=null?new Date(s.start).toISOString().slice(0,16).replace('T',' '):'Nog geen log',
+      s.duration?dur(s.duration):'–',
+      bar(btn('Open sessie',safe(()=>open(s.id))),s.duration?btn('Replay',safe(async()=>{await open(s.id);show('replay');})):null)
+    ]);
+    const boats=library.boats.map(b=>[b.name,library.sessions.filter(s=>s.boatId===b.id).length,
+      bar(btn('Nieuwe sessie',safe(()=>create(b.id)),true),btn('Instellingen',()=>{WF.editBoatId=b.id;show('boat');}))]);
+    const search=h('input',{id:'session-search',type:'search',placeholder:'Zoek boot, sessie of datum','aria-label':'Sessies zoeken'});
+    const grid=table(['Boot','Sessie','Start log','Duur',''],rows);
+    const empty=help('Geen sessies gevonden.');empty.hidden=true;
+    search.oninput=()=>{
+      let count=0;
+      for(const row of grid.querySelectorAll('tbody tr')){
+        row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+        if(!row.hidden)count++;
+      }
+      empty.hidden=count!==0;
+    };
+    const upload=h('input',{id:'first-files',type:'file',multiple:'',accept:'.csv,.log,.xml,.pol,.txt','aria-label':'Log, events of polar'});
+    const drop=h('div',{class:'wf-drop initial-files'},DeskUI.icon('setup'),h('b',{},'Log, events en polar'),help('Sleep bestanden hierheen of kies ze op je computer. Je kunt dit ook later doen.'),upload);
+    let queued=[];
+    upload.onchange=()=>{queued=[...upload.files];};
+    drop.ondrop=e=>{
+      e.stopPropagation();e.preventDefault();document.body.classList.remove('drop');
+      queued=[...e.dataTransfer.files];
+      const remove=btn('Wissen',()=>{queued=[];upload.value='';upload.hidden=false;listing.remove();});
+      const listing=bar(h('span',{},queued.map(f=>f.name).join(' · ')),remove);
+      drop.querySelector('.bar')?.remove();drop.append(listing);upload.hidden=true;
+    };
+    const add=btn('Boot toevoegen',safe(async()=>{
+      add.disabled=true;
+      try{
+        const b=SL.newBoat(name.value);library.boats.push(b);touch();await persist();await create(b.id);
+        if(queued.length)await importFiles(queued);
+      }finally{add.disabled=false;}
+    }),true);
+    name.onkeydown=e=>{if(e.key==='Enter')add.click();};
+    const profiles=card(boats.length?'Boten':'Eerste sessie',boats.length?table(['Boot','Sessies',''],boats):drop,
+      bar(field('Nieuwe boot',name),add));
+    const sessions=card('Recente sessies',grid,empty);
+    sessions.querySelector('h3').append(search);
+    const backup=h('details',{class:'project-files'},h('summary',{},'Projectbackup en herstel'),
+      help('Een import voegt aparte kopieën van de boten en sessies toe.'),
+      bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(persist))));
+    const manager=h('div',{class:'session-library'},rows.length?sessions:null,profiles,backup);
+    if(A.D)manager.append(example);
+    const preview=h('section',{class:'session-preview','aria-label':'Sessievoorbeeld'});
+    c.append(manager,preview);
+    // Preview the loaded log, or a deterministic training dataset without creating a session.
+    const demo=A.D?null:SL.demo();
+    const D=A.D||SL.analyse(demo.raw,{events:demo.events,polar:demo.polar,cfg:{...SL.DEF,evOff:2,dispOff:2},skipPhases:true});
+    const map=h('canvas',{'aria-label':'GPS-track met bootsnelheid'}),strip=h('canvas',{'aria-label':'Bootsnelheid en polarsnelheid in knopen'});
+    const head=h('header',{},h('div',{},h('small',{},!A.D||A.demo?'Synthetische training':'Actieve sessie'),
+      h('h3',{},A.D?session.name:demo.events.meta.location+' · '+demo.events.meta.date)),A.D?btn('Open replay',()=>show('replay'),true):example);
+    const metric=(label,v)=>h('div',{},h('small',{},label),h('strong',{},v));
+    const tracks=['BSP','Polar_BSP'].filter(k=>D.ch[k]?.subarray(D.i0,D.i1).some(fin));
+    const stats=SL.replayStats(D,SL.replayMask(D,A.D?session.reviews:{}),D.i0,D.i1);
+    const figures=h('div',{class:'preview-values'},metric('Duur',dur(D.i1-D.i0)),metric('Ø BSP · kn',f1(stats.values.BSP,2)),metric('Ø TWS · kn',f1(stats.values.TWS,1)),metric('Manoeuvres',D.mans.length));
+    const box=h('div',{class:'preview-canvas'},map);
+    preview.append(head,figures,box);
+    const lines=tracks.map(k=>{
+      return SL.timeTrace(D,k,D.i0,D.i1,600).pts.map(([i,v])=>[(i-D.i0)/60,v]);
+    });
+    const peak=lines.reduce((m,pts)=>pts.reduce((high,[,v])=>fin(v)?Math.max(high,v):high,m),1);
+    if(lines.length)preview.append(legend(tracks.map((k,j)=>[SER(j),k==='BSP'?'BSP (kn)':'Polar (kn)'])),strip);
+    DeskUI.observe(box,()=>{
+      const w=box.clientWidth||520;
+      drawMap(map,{data:D,v:'BSP',w,h:box.clientHeight||290});
+      if(!lines.length)return;
+      const p=plot(strip,{w,h:125,pl:34,pr:29,xr:[0,(D.i1-D.i0)/60],yr:[0,Math.ceil(peak)],xfmt:m=>m+' min'});
+      for(let j=lines.length-1;j>=0;j--)p.line(lines[j],SER(j),1.35);
+    });
   }
   function setup() {
     const c = pane('setup'); if (!session) { c.append(card('Start een sessie', help('Kies eerst een boot.'), btn('Naar boten', () => show('home'), true))); return; }
     const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json', onchange: e => importFiles([...e.target.files]) });
-    c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('span', { class: 'eyebrow' }, session.profile.name + ' · PROFIEL V' + session.profile.revision), h('h1', {}, 'Nieuwe data, vaste basis.')), btn('Nieuwe sessie', safe(() => create(session.boatId)))),
-      card('Sessiedetails', h('div', { class: 'form' }, field('Naam', h('input', { id: 'session-name', value: session.name, oninput: e => { session.name = e.target.value.trim() || 'Training'; touch(); } })), field('Kalibratie aan boord / context', h('input', { id: 'session-baseline', value: session.baseline, placeholder: 'Bijv. H5000, MHU +1,5° sinds 12 november', oninput: e => { session.baseline = e.target.value; touch(); } })),
+    c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('span', { class: 'eyebrow' }, session.profile.name + ' · PROFIEL V' + session.profile.revision), h('h1', {}, 'Log importeren')), btn('Nieuwe sessie', safe(() => create(session.boatId)))),
+      card('Sessiedetails', h('div', { class: 'form' }, field('Naam', h('input', { id: 'session-name', value: session.name, oninput: e => { session.name = e.target.value.trim() || 'Training'; $('#status').textContent=session.profile.name+' · '+session.name+(A.demo?' · voorbeeld':''); touch(); } })), field('Kalibratie aan boord / context', h('input', { id: 'session-baseline', value: session.baseline, placeholder: 'Bijv. H5000, MHU +1,5° sinds 12 november', oninput: e => { session.baseline = e.target.value; touch(); } })),
         field('Instrumentinstelling tijdens de sessie gewijzigd', h('input', { type: 'checkbox', checked: session.calibrationChanged, onchange: e => { session.calibrationChanged = e.target.checked; touch(); } }))),
         help('Geloggede waarden kunnen al door de instrumenten zijn gekalibreerd. SailLens bewaart ze en past alleen jouw extra sessiecorrectie toe.')),
       card('Log & bestanden', h('div', { class: 'wf-drop' }, h('b', {}, 'Sleep je log, events en polar hierheen'), help('Meerdere bestanden mogen samen. De app herkent het type en controleert overlap.'), file),
         session.sources.length ? table(['Bestand', 'Type', 'Tijdsbereik in log', ''], session.sources.map(s => [s.name, { log: 'Log', ev: 'Events', polar: 'Polar', calib: 'Kalibratievoorstel', chart: 'Zeilkaart' }[s.kind] || s.kind, s.start ? dstr(s.start) + ' – ' + dstr(s.end) : '—', Math.round(s.size / 1024) + ' kB'])) : help(A.demo ? 'Synthetische voorbeeldtraining geladen.' : 'Voeg bestanden toe aan deze sessie.')));
+    const sources=c.lastElementChild,details=c.children[1];
+    sources.querySelector('.wf-drop').prepend(DeskUI.icon('setup'));
+    c.append(h('div',{class:'import-grid'},sources,details));
+    if(A.D)c.querySelector('.wf-pagehead').append(btn('Open replay',()=>show('replay'),true));
     if (A.raw) {
       const clock = (k, label, step = .5) => field(label, h('input', { type: 'number', step, value: A.cfg[k] || 0, onchange: e => { const old = A.cfg[k]; A.cfg[k] = +e.target.value; if (!recompute()) A.cfg[k] = old; show('setup'); } }));
       c.append(card('Tijd & datakwaliteit', help(`Bronklok: ${A.raw.timeBasis === 'utc' ? 'UTC (tijdzone uit bestand verwerkt)' : 'lokale klok zonder tijdzone'}. Analyse op 1 seconde; de originele bestanden blijven in het project bewaard.`),
@@ -380,7 +523,7 @@ const WF = (() => {
         A.D?.warn.length ? notice(A.D.warn.join(' ')) : help('Geen importwaarschuwingen.'), bar(btn('Events & zeilwissels', () => show('events')), btn('Kanaaltoewijzing', () => show('boat')))));
       c.append(selectionBar()); timePanel(c);
       c.append(bar(btn('Selectie als sessievenster', () => { if (!session.selections.analysis) return banner('Selecteer eerst een tijdvak.', true); const old = { ...A.cfg }; A.cfg.tStart = session.selections.analysis.start; A.cfg.tEnd = session.selections.analysis.end; if (!recompute()) A.cfg = old; show('setup'); }), btn('Volledig log verwerken', () => { A.cfg.tStart = A.cfg.tEnd = null; session.viewport = null; session.selections.analysis = null; recompute(); show('setup'); })));
-      c.append(bar(btn('Verder: events & sessie indelen', () => show('events'), true)));
+
     }
   }
   function review() {
@@ -393,7 +536,7 @@ const WF = (() => {
     if (selectedKey && candidates.some(x=>x.key===selectedKey) && !list.some(x=>x.key===selectedKey)) {
       selectedKey=null;session.viewport=null;
     }
-    const detail = !session.selections.analysis && list.find(x => x.key === selectedKey);
+    const detail = session.selections.analysis ? null : list.find(x => x.key === selectedKey);
     function focusPhase(x){
       selectedKey=x.key;A.cur=x.obj.i;session.selections.analysis=null;
       session.deskMap={...session.deskMap,z:1,x:0,y:0};session.reviewPage=Math.floor(list.indexOf(x)/40);
@@ -739,13 +882,13 @@ const WF = (() => {
     const fitModels=(D,phases,pairs)=>({bsp:SL.calBsp(D,phases),wind:SL.calWind(phases),awa:SL.calAwa(phases),
       cur:SL.calCurrent(phases,D.magVar,pairAllowed,pairs)});
     const model=fitModels(A.D,ps,refs.pairs);model.score=SL.calScore(model.bsp,model.wind,model.awa);
-    c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('h1', {}, 'Controleer. Vergelijk. Pas toe.'), help(`${ps.length} goedgekeurde fases · ${refs.pairs.length} goedgekeurde vensterparen. Alle correcties zijn ten opzichte van het oorspronkelijke log.`)), btn('Sessie opslaan & analyseren', safe(()=>STUDIO.publish()), true)));
-    if (!ps.length) c.append(notice('Keur eerst stabiele fases goed bij Beoordelen. Je kunt al een handmatig voorstel bekijken; de modellen wachten op referenties.'), btn('Referenties beoordelen', () => show('review')));
+    c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('h1', {}, 'Instrumentcorrecties · v'+session.calibrationHistory.length), help(`${ps.length} goedgekeurde fases · ${refs.pairs.length} goedgekeurde vensterparen. Alle correcties zijn ten opzichte van het oorspronkelijke log.`)), btn('Sessie opslaan & analyseren', safe(()=>STUDIO.publish()), true)));
+    if (!ps.length) c.append(notice('Keur eerst stabiele fases goed bij Fases. Je kunt al een handmatig voorstel bekijken; de modellen wachten op referenties.'), btn('Referenties beoordelen', () => show('review')));
     if (session.calibrationChanged) c.append(notice('De instrumentkalibratie is tijdens deze sessie gewijzigd. Eén correctie voor de hele sessie is dan niet betrouwbaar. Maak aparte sessies met een constant instrumentprofiel; toepassen is hier geblokkeerd.'));
     const steps=['BSP-sensoren','Kompas & leeway','AWA / MHU','TWA / TWD','TWS','Afronden'];
     const index=Math.max(0,steps.indexOf(session.calibrationStep));
     function go(i){session.calibrationStep=steps[i];show('cal');}
-    c.append(h('nav',{'aria-label':'Kalibratieonderdelen',class:'bar'},steps.map((name,i)=>btn(name,()=>go(i),i===index,{'aria-current':i===index?'step':null}))));
+    c.append(h('nav',{'aria-label':'Kalibratieonderdelen',class:'bar calibration-tabs'},steps.map((name,i)=>btn(name,()=>go(i),i===index,{'aria-current':i===index?'step':null}))));
     const form=h('div',{class:'form'}), editor=card(steps[index],form);
     c.append(editor);
     const fields=[
@@ -855,25 +998,53 @@ const WF = (() => {
     session.calibrationHistory.push({ at: Date.now(), value: SL.copy(cal), previous: SL.copy(A.calib), note, manoeuvrePairs:SL.copy(session.manoeuvrePairs||{}), references: Object.values(session.reviews).filter(r => r.calibration).map(r => SL.copy(r)), profileRevision: session.profile.revision });
     A.calib = cal; session.calib = cal; session.draft = SL.copy(cal); A.D = D; session.preview = false; recompute(); show('cal');
   }
-  function analyse() {
+  function analyse(comparisonData=A.D) {
     const c = pane('analysis'); if (!A.D) return;
-    const threshold = session.slowThreshold || 95, stats = SL.slowStats(A.D, session.reviews, session.selections.analysis, threshold, session.analysisFilter);
-    c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('h1', {}, 'Wat gebeurde er op het water?'), help('Bekijk snelheid, manoeuvres en omstandigheden op dezelfde tijdlijn.')), btn('Maak debrief', () => show('report'), true)), selectionBar(),
+    const threshold = session.slowThreshold || 95, stats = SL.slowStats(comparisonData, session.reviews, session.selections.analysis, threshold, session.analysisFilter);
+    c.append(
       h('div', { class: 'kpis' }, kpi('Geldige vaartijd', dur(stats.valid)), kpi('Onder ' + threshold + '% polar', dur(stats.slow), '', f1(stats.percent) + '% van tijd met target'), kpi('Tijdens manoeuvre / herstel', dur(stats.manoeuvre)), kpi('Rechtuit langzaam', dur(stats.straight)), kpi('Zonder target', dur(stats.unknown), '', 'targetdekking ' + f1(stats.coverage) + '%')),
-      card('Hoe vaak voeren we langzaam?', bar(field('Drempel polar %', h('input', { type: 'number', min: 1, max: 150, value: threshold, onchange: e => { session.slowThreshold = Math.max(1, Math.min(150, +e.target.value || 95)); show('analysis'); } }))),
+      card('Tijd onder polarsnelheid', bar(field('Drempel polar %', h('input', { type: 'number', min: 1, max: 150, value: threshold, onchange: e => { session.slowThreshold = Math.max(1, Math.min(150, +e.target.value || 95)); show('analysis'); } }))),
         help('Noemer: alle geldige vaartijd binnen de selectie mét onafhankelijke polar of gelogde target. Niet beperkt tot stabiele fases. Ontbrekende targets staan apart; een zelfgeleerde polar telt niet als onafhankelijke referentie.'),
         table(['Langzaam tijdvak', 'Duur', ''], stats.slowRanges.filter(x => x.seconds >= 10).sort((a, b) => b.seconds - a.seconds).slice(0, 12).map(r => [tstr(r.start) + ' – ' + tstr(r.end), dur(r.seconds), btn('Onderzoek', () => RaceTools.compareSlow(r))])),
         h('details', {}, h('summary', {}, 'Herkomst en berekening'), help(`BSP / Polar_BSP × 100. Manoeuvrevenster: ${A.cfg.manBefore}s ervoor t/m ${A.cfg.manAfter}s erna. Vaartijd: race actief, of TWS ≥ 2 kn, |TWA| ≥ 25° en BSP ≥ 0,2 kn. ${stats.invalid}s ongeldige metingen en ${stats.excluded}s expliciet buiten performance gehouden. Polarbron: ${A.D.polarSrc}. Bootprofiel v${session.profile.revision}; kalibratie v${session.calibrationHistory.length}. VMG in de bestaande analyse is de absolute component BSP × cos(TWA).`))));
-    timePanel(c); comparison(c); notes(c);
+    timePanel(c); c.lastElementChild.style.order='-1'; c.firstElementChild.style.order='-2';
+    comparison(c,comparisonData); notes(c);c.append(bar(btn('Maak debrief',()=>show('report'),true)));
   }
-  function comparison(c) {
-    if (!session) return;
+  function comparison(c,data=A.D) {
+    if (!session||!data) return;
     const ranges = ['A', 'B'].map(k => session.selections[k]);
-    const avg = (r, key) => { if (!r) return NaN; const [lo, hi] = rangeIndices(r), values = []; for (let i = lo; i < hi; i++) if (SL.sampleMatches(A.D,i,session.analysisFilter||{}) && SL.performanceAllowed({ start: iT(i), end: iT(i + 1) }, session.reviews)) values.push(A.D.ch[key]?.[i]); return (SL.ANG.test(key) ? SL.cmean : SL.mean)(values); };
-    const comparisonCard=card('Vergelijk A / B', help('Bewaar twee tijdvakken met de knoppen boven de tijdlijn. Verschillen zijn aanwijzingen; controleer wind, boeg, zeilen en vaarmodus voordat je een oorzaak toeschrijft.'),
-      table(['Variabele', ranges[0] ? 'A · ' + tstr(ranges[0].start) : 'A niet gekozen', ranges[1] ? 'B · ' + tstr(ranges[1].start) : 'B niet gekozen'], ['BSP', 'TWS', 'absTWA', 'VMG', 'VMG%', 'Heel', 'Rudder', ...session.profile.formulas.map(x => x.name)].filter(k => A.D.ch[k]).map(k => [k, f1(avg(ranges[0], k), 2), f1(avg(ranges[1], k), 2)])),
-      bar(['A', 'B'].map((k, i) => btn('Bekijk ' + k, () => { session.viewport=rangeIndices(ranges[i]);A.cur=session.viewport[0];show('analysis');document.querySelector('#t-analysis .wf-map')?.scrollIntoView?.({block:'center'}); }, false, { disabled: !ranges[i] }))),
-      ranges.every(Boolean) && (Math.abs(avg(ranges[0], 'TWS') - avg(ranges[1], 'TWS')) > 2 || Math.abs(avg(ranges[0], 'absTWA') - avg(ranges[1], 'absTWA')) > 10) ? notice('A en B hebben verschillende windcondities of vaarhoeken. Vergelijk de ruwe verschillen niet als een zuiver trimeffect.') : null);comparisonCard.classList.add('compare-reference');c.append(comparisonCard);
+    const mask=SL.replayMask(data,session.reviews);
+    if(Object.values(session.analysisFilter||{}).some(Boolean)){
+      for(let i=data.i0;i<data.i1;i++)if(!SL.sampleMatches(data,i,session.analysisFilter))mask[i]=1;
+    }
+    const keys=['BSP','TWS','TWD','absTWA','VMG','VMG%','Heel','Rudder',...session.profile.formulas.map(x=>x.name)];
+    const differences={};
+    const rows=keys.filter(k=>data.ch[k]).map(k=>{
+      const formula=session.profile.formulas.find(x=>x.name===k);
+      const circular=SL.ANG.test(k)||formula?.type==='angle';
+      const unit=formula?.unit||replayUnit(k);
+      const [a,b]=ranges.map(r=>{
+        if(!r)return {avg:NaN,n:null};
+        const [lo,hi]=rangeIndices(r,data);
+        return SL.channelStats(data.ch[k],mask,lo,hi,circular);
+      });
+      const d=differences[k]=circular?SL.w180(b.avg-a.avg):b.avg-a.avg;
+      const name=k==='absTWA'?'|TWA|':k;
+      return [name+(unit&&!name.endsWith(unit)?' · '+unit:''),f1(a.avg,2),f1(b.avg,2),
+        (d>0?'+':'')+f1(d,2),a.n??'–',b.n??'–'];
+    });
+    const label=(k,r)=>r?k+' · '+tstr(r.start)+' – '+tstr(r.end):k+' niet gekozen';
+    const comparisonCard=card('Vergelijk A / B',
+      help('Beide tijdvakken gebruiken dezelfde analysefilters. n telt de geldige seconden per kanaal.'),
+      table(['Gemiddelde',label('A',ranges[0]),label('B',ranges[1]),'B − A','n A','n B'],rows,'num'),
+      bar(['A','B'].map((k,i)=>btn('Bekijk '+k,()=>{
+        session.selections.analysis={...ranges[i]};session.viewport=rangeIndices(ranges[i]);
+        A.cur=session.viewport[0];A.ml={};show('analysis');
+        document.querySelector('#t-analysis .wf-map')?.scrollIntoView?.({block:'center'});
+      },false,{disabled:!ranges[i]}))),
+      ranges.every(Boolean)&&(Math.abs(differences.TWS)>2||Math.abs(differences.absTWA)>10)?
+        notice('Wind of vaarhoek verschilt tussen A en B. Het verschil in snelheid kan ook door de omstandigheden komen.'):null);
+    comparisonCard.classList.add('compare-reference');c.append(comparisonCard);
   }
   function notes(c) {
     const text = h('textarea', { rows: 3, class: 'note', id: 'debrief-note', placeholder: 'Wat viel op? Wat wil je de volgende sessie testen?' });
@@ -883,7 +1054,7 @@ const WF = (() => {
     const c = pane('boat'), b = library.boats.find(x => x.id === WF.editBoatId) || boat(); if (!b) { c.append(card('Bootprofiel', btn('Boot toevoegen', () => show('home'), true))); return; }
     WF.editBoatId = b.id;
     const changed = () => { b.revision++; b.updated = Date.now(); touch(); };
-    c.append(h('h1', {}, b.name), bar(field('Boot', sel('boat-picker', library.boats.map(x => x.name), b.name, name => { WF.editBoatId = library.boats.find(x => x.name === name).id; show('boat'); }))),
+    c.append(bar(field('Boot', sel('boat-picker', library.boats.map(x => x.name), b.name, name => { WF.editBoatId = library.boats.find(x => x.name === name).id; show('boat'); }))),
       card('Vaste instellingen', h('div', { class: 'form' }, field('Bootnaam', h('input', { value: b.name, oninput: e => { if (e.target.value.trim()) { b.name = e.target.value.trim(); changed(); } } })), field('Instrumenten / uitgangskalibratie', h('input', { value: b.baseline, oninput: e => { b.baseline = e.target.value; changed(); } }))),
         help(`Profiel v${b.revision}. Nieuwe sessies nemen deze instellingen over. Bestaande sessies behouden hun eigen versie.`),
         session?.boatId === b.id ? bar(btn('Profiel toepassen op deze sessie', safe(() => { const old = session.profile, oldCfg = A.cfg; session.profile = SL.copy(b); A.cfg = { ...A.cfg, boat: b.name }; if (!recompute()) { session.profile = old; A.cfg = oldCfg; return; } touch(); show('boat'); banner('Bootprofiel overgenomen; variabelen opnieuw berekend.'); }), true), btn('Huidige detectie als bootstandaard', () => { b.cfg = { ...SL.copy(A.cfg), tStart: null, tEnd: null }; b.chart = SL.copy(A.chart); changed(); show('boat'); })) : null));
@@ -908,9 +1079,9 @@ const WF = (() => {
   }
   async function init() {
     const extra = [['boat', 'Bootinstellingen'], ['review', 'Beoordelen'], ['analysis', 'Analyse']];
-    for (const [id, title] of extra) { TITLE[id] = title; $('#nav').append(btn(title, () => show(id), false, { class: 'nav', 'data-tab': id })); $('#panes').append(h('div', { id: 't-' + id, class: 'tabpane', hidden: '' })); }
+    for (const [id, title] of extra) { TITLE[id] = title; $('#panes').append(h('div', { id: 't-' + id, class: 'tabpane', hidden: '' })); }
     TITLE.home = 'Boten & sessies'; TITLE.setup = 'Gegevens'; TITLE.cal = 'Kalibratie'; ANY.add('boat'); DAYONLY.add('review'); DAYONLY.add('analysis');
-    $('#nav [data-tab="home"]').textContent = 'Boten & sessies';
+    TITLE.season='Seizoen';
     $('.topbar').append(h('span', { id: 'wf-save', class: 'chip', role: 'status', 'aria-live': 'polite' }));
     cloud.mount($('.topbar'));
     R.home = home; R.setup = setup; R.boat = boatSettings; R.review = review; R.cal = calibration; R.analysis = analyse;
@@ -925,5 +1096,5 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     show('home'); loading = false; status(); await cloud.init();
   }
-  return { selectionBar, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();

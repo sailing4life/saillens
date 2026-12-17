@@ -1,0 +1,65 @@
+/* Linked plots share the space above the time strip. */
+.replay-divider{display:none}
+@media(min-width:851px){
+  :is(#t-replay,#t-events,#t-review,#t-pairreview) .prep-desk.adjustable{
+    gap:0;
+    grid-template-columns:minmax(0,1fr) 10px clamp(370px,var(--replay-x),calc(100% - 360px));
+    grid-template-rows:minmax(0,1fr) 10px clamp(180px,var(--replay-y),calc(100% - 260px))
+  }
+  .workstation .adjustable .desk-spatial{grid-area:1/1}
+  .workstation .adjustable .desk-side{grid-area:1/3}
+  .workstation .adjustable .desk-time{grid-area:3/1/4/-1}
+  .replay-divider{display:grid;place-items:center;touch-action:none;user-select:none}
+  .replay-divider::after{content:"";background:var(--muted);border-radius:2px}
+  .divider-x{grid-area:1/2;cursor:col-resize}
+  .divider-y{grid-area:2/1/3/-1;cursor:row-resize}
+  .divider-x::after{width:3px;height:40px}
+  .divider-y::after{height:3px;width:40px}
+  .replay-divider:hover::after,.replay-divider:focus-visible::after{background:var(--accent)}
+  .replay-divider:focus-visible{outline:2px solid var(--accent)}
+}
+#t-replay .xy-open .desk-side{display:flex;flex-direction:column;gap:6px;min-width:0;scrollbar-gutter:auto}
+#t-replay .xy-open .desk-side>.bar:first-child{margin:0;flex:none}
+.xy-tools,.xy-context,.xy-actions,.xy-info,.xy-line{display:flex;gap:6px;flex:none;align-items:center;font-size:12px;color:var(--ink2)}
+.xy-tools .field{display:flex;flex-direction:row;align-items:center;gap:5px;flex:1;min-width:0}
+.xy-tools .field:nth-child(3){flex:0 0 113px}
+.xy-tools select{width:100%;min-width:0}
+.xy-tools [aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.xy-context,.xy-info,.xy-line,.xy-actions{flex-wrap:wrap;gap:4px 12px}
+.xy-context b,.xy-info b{color:var(--ink)}
+.xy-context>span:first-of-type{margin-right:auto}
+.xy-port{color:var(--port);font-weight:600}
+.xy-stbd{color:var(--stbd);font-weight:600}
+.xy-box{position:relative;min-height:155px;flex:1 0 155px}
+.xy-box canvas{position:absolute;inset:0;width:100%;height:100%}
+.xy-canvas{touch-action:none;cursor:crosshair}
+.xy-canvas:focus-visible{outline:2px solid var(--accent)}
+.xy-line{background:var(--surface2);color:var(--ink);padding:5px 8px;min-height:27px}
+.xy-info{padding:1px 5px}
+.xy-actions{gap:4px}
+.xy-filter-form .form{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
+.xy-filter-form .form :is(input,select){width:100%;min-width:0}
+.xy-filter-form .bar,.xy-table .bar{margin-top:14px}
+.xy-filter-form [role=alert]{color:var(--bad)}
+.xy-table{width:min(980px,95vw)}
+.xy-table table{width:100%}
+.xy-table .scroll{max-height:60dvh;overflow:auto}
+.xy-table th{position:sticky;top:0}
+.xy-table .tbl button{font-size:12px;color:var(--accent);padding:4px}
+#t-replay .desk-side>.bar:first-child button{white-space:nowrap;min-width:0}
+@media(max-width:850px){
+  #t-replay .xy-open:not(.desk-list-open) .desk-side{display:none}
+  #t-replay .desk-side>.bar:first-child button{padding-inline:3px;font-size:12px}
+  .xy-tools .field{flex-direction:column;gap:1px;align-items:stretch}
+  .xy-tools .field:nth-child(3){flex:0 0 78px}
+  .xy-tools{align-items:flex-end}
+  .xy-box{min-height:185px}
+}
+.xy-hint{margin-left:auto;font-size:11px}
+.ab-plot{height:clamp(135px,19vh,230px);position:relative}
+.ab-plot canvas{position:absolute;inset:0;width:100%;height:100%}
+.ab-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding-top:6px;border-top:1px solid var(--line)}
+.ab-head span{white-space:pre-wrap;margin-left:auto}
+.ab-head select{max-width:125px}
+.xy-tools{flex-wrap:wrap}
+.xy-vmg-note{flex-basis:100%;font-size:11px}

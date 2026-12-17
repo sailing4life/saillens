@@ -16,10 +16,10 @@ function dl(name, text) { const a = h('a', { href: URL.createObjectURL(new Blob(
 function show(tab) {
   if (typeof WF !== 'undefined') tab = WF.resolve(tab);
   if(typeof PrepDesk!=='undefined') PrepDesk.leave();
-  document.body.classList.toggle('desk-mode',!!A.D && ['events','review','pairreview'].includes(tab));
+  document.body.classList.toggle('desk-mode',!!A.D && ['replay','events','review','pairreview'].includes(tab));
+  DeskUI.beforeShow(tab);
   A.tab = tab; A.playing = false; _css = null;
   if ((A.bannerAge = (A.bannerAge || 0) + 1) > 2 && !(A.D && A.D.warn.length && $('#banner').textContent === A.D.warn.join(' '))) banner('');
-  document.querySelectorAll('button.nav').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.id !== 't-' + tab; if (p.hidden) p.textContent = ''; });
   const hasS = !!(A.S && A.S.days.length > 0); if ((!hasS || !A.SP.length) && season()) A.scope = 'day';
   $('#title').textContent = TITLE[tab] + (!DAYONLY.has(tab) && !ANY.has(tab) && season() ? ' · season' : '');
@@ -206,23 +206,44 @@ R.phases = () => {
 
 /* ---------------- Performance ---------------- */
 const byOpts = () => ['Tack', 'Sails', 'Race leg', 'TWS bin'].concat(season() ? ['Day'] : []);
-R.perf = () => { const c = pane('perf'), st = A.fst = A.fst || { mode: 'Upwind', by: 'Tack' }, b = h('div'); if (!byOpts().includes(st.by)) st.by = 'Tack'; c.append(card('Performance against targets', bar(field('Mode', sel('pf-mode', ['Upwind', 'Downwind', 'Reaching'], st.mode, v => { st.mode = v; R.perf(); })), field('Colour by', sel('pf-by', byOpts(), st.by, v => { st.by = v; R.perf(); })), filterBar(() => R.perf())), bar(trendControls(() => R.perf())), h('p', { class: 'muted' }, 'Each point is one phase, plotted against true wind speed, with a trend per group. Zero is the target.'), b)); blkPerf(b, st.mode, st.by); };
+// A shared sailing mode already restricts the phase pool. Do not silently
+// intersect it with a different local mode saved by a specialist chart.
+function chartMode(id,state,redraw,all=false){
+  const shared=!season()&&WF.session?.analysisFilter?.mode;
+  if(shared)return {mode:shared==='BroadReaching'?'Reaching':shared,picker:null};
+  const modes=['Upwind','Downwind','Reaching'];
+  if(all)modes.unshift('All');
+  const picker=sel(id,modes,state.mode,value=>{state.mode=value;redraw();});
+  if(all)picker.options[0].textContent='Alle';
+  return {mode:state.mode,picker:field('Grafiekmodus',picker)};
+}
+R.perf = () => {
+  const c=pane('perf'),st=A.fst||={mode:'Upwind',by:'Tack'},b=h('div');
+  if(!byOpts().includes(st.by))st.by='Tack';
+  const {mode,picker}=chartMode('pf-mode',st,()=>R.perf());
+  c.append(card('Performance against targets',
+    bar(picker,field('Kleur op',sel('pf-by',byOpts(),st.by,v=>{st.by=v;R.perf();})),filterBar(()=>R.perf())),
+    bar(trendControls(()=>R.perf())),
+    h('p',{class:'muted'},mode==='Reaching'?'Elke stip is een fase. De lijn op 100% geeft de polarsnelheid aan.':'Elke stip is een fase. De nullijn geeft de doelwaarde aan.'),b));
+  blkPerf(b,mode,st.by);
+};
 
 /* ---------------- XY + correlation ---------------- */
 R.xy = () => {
   const c = pane('xy'), vars = varList(), st = A.xst = A.xst || { x: 'abs_heel', y: 'VMG%', mode: 'Upwind', by: 'Tack' }; if (!vars.includes(st.x)) st.x = 'TWS'; if (!vars.includes(st.y)) st.y = 'BSP'; const b = h('div'), info = h('p', { class: 'muted' }), tt = h('div'), bys = ['Tack', 'Sails', 'Race leg', 'Mode', 'TWS bin'].concat(season() ? ['Day'] : []); if (!bys.includes(st.by)) st.by = 'Tack';
-  c.append(card('XY graph', bar(field('X', sel('xy-x', vars, st.x, v => { st.x = v; R.xy(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; R.xy(); })), field('Mode', sel('xy-mode', ['All', 'Upwind', 'Reaching', 'Downwind'], st.mode, v => { st.mode = v; R.xy(); })), field('Colour by', sel('xy-by', bys, st.by, v => { st.by = v; R.xy(); })), filterBar(() => R.xy())), bar(trendControls(() => R.xy(), { resid: true }), field('Colour by value', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; R.xy(); }))), b, info, tt));
-  const r = blkXY(b, { x: st.x, y: st.y, mode: st.mode, by: st.by, cvar: st.cvar, resid: true, h: 430, title: `${st.y} vs ${st.x} (${st.mode.toLowerCase()})` });
+  const {mode,picker}=chartMode('xy-mode',st,()=>R.xy(),true);
+  c.append(card('XY graph', bar(field('X', sel('xy-x', vars, st.x, v => { st.x = v; R.xy(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; R.xy(); })), picker, field('Kleur op', sel('xy-by', bys, st.by, v => { st.by = v; R.xy(); })), filterBar(() => R.xy())), bar(trendControls(() => R.xy(), { resid: true }), field('Kleur op waarde', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; R.xy(); }))), b, info, tt));
+  const r = blkXY(b, { x: st.x, y: st.y, mode: mode, by: st.by, cvar: st.cvar, resid: true, h: 430, title: `${st.y} vs ${st.x} (${mode.toLowerCase()})` });
   if (r) { b.prepend(legend((r.cvS ? [] : r.ci.all.map(k => [r.ci.col(k), k])).concat([[css('--muted'), '● port'], [css('--muted'), 'stbd', 'tri']], r.filt && !trendCfg().hide ? [[alpha(css('--muted'), 0.4), 'faded = left out of the trend']] : [])));
-    const all = phases(st.mode), pr = st.x !== 'TWS' && st.y !== 'TWS' ? SL.corr(SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.x])), SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.y]))) : NaN;
+    const all = phases(mode), pr = st.x !== 'TWS' && st.y !== 'TWS' ? SL.corr(SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.x])), SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.y]))) : NaN;
     info.textContent = `${r.n} phases` + (r.filt ? `, trend fitted on the ${r.nSel} where ${r.lab}` : '') + ` · correlation r = ${f1(r.r, 2)} (rank ${f1(r.rs, 2)})` + (fin(pr) ? ` · with wind speed taken out r = ${f1(pr, 2)}` : '') + (trendCfg().band ? ' · shaded: where the trend falls in 80% of resamples of the phases; a wide band means the line is not telling you much.' : '');
     if (r.trends.length) { const lo = Math.min(...r.trends.map(t => t.l[0][0])), hi = Math.max(...r.trends.map(t => t.l[t.l.length - 1][0])), stp = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 14) || 50, xsT = []; for (let x = Math.ceil(lo / stp) * stp; x <= hi + 1e-9; x += stp) xsT.push(Math.round(x * 100) / 100);
       const rows = xsT.map(x => [{ t: f1(x, stp < 1 ? 1 : 0), c: 'b' }].concat(r.trends.map(t => x >= t.l[0][0] - 1e-9 && x <= t.l[t.l.length - 1][0] + 1e-9 ? f1(SL.lineAt(t.l, x), 2) : '')));
       tt.append(h('h4', {}, 'Trend values'), table([r.xl].concat(r.trends.map(t => r.yl + (r.trends.length > 1 ? ' · ' + t.k : '') + ' (' + t.n + ')')), rows, 'num'), bar(h('button', { onclick: () => dl('trend.csv', [[r.xl].concat(r.trends.map(t => r.yl + ' ' + t.k)).join(',')].concat(rows.map(rw => rw.map(x => typeof x === 'object' ? x.t : x).join(','))).join('\r\n')) }, 'Export trend CSV'))); } }
-  const ps = phases(st.mode), key = ['TWS', 'absTWA', 'BSP', 'BSPpol%', 'VMG%', 'ΔTWA', 'abs_heel', 'Rudder_norm', 'Forestay', 'Trim', 'Leeway_norm', 'BSP-SOG'].concat(manualKeys()).filter(k => hasVar(k) && SL.sd(ps.map(p => p.v[k])) > 1e-6).slice(0, 14), sc = { col: v => v < 0 ? mix(css('--div-mid'), css('--div-lo'), -v) : mix(css('--div-mid'), css('--div-hi'), v) };
+  const ps = phases(mode), key = ['TWS', 'absTWA', 'BSP', 'BSPpol%', 'VMG%', 'ΔTWA', 'abs_heel', 'Rudder_norm', 'Forestay', 'Trim', 'Leeway_norm', 'BSP-SOG'].concat(manualKeys()).filter(k => hasVar(k) && SL.sd(ps.map(p => p.v[k])) > 1e-6).slice(0, 14), sc = { col: v => v < 0 ? mix(css('--div-mid'), css('--div-lo'), -v) : mix(css('--div-mid'), css('--div-hi'), v) };
   const M = key.map(a => key.map(b2 => SL.corr(ps.map(p => p.v[a]), ps.map(p => p.v[b2]))));
   const rank = vars.filter(k => k !== st.y && !/^(Δ|BSPpol%|BSP_trg%|VMG%?$|Target_|Polar_|PolBsp|Targ|GunBsp|Cal)/.test(k)).map(k => [k, SL.corr(ps.map(p => p.v[k]), ps.map(p => p.v[st.y]))]).filter(x => fin(x[1])).sort((a, b2) => Math.abs(b2[1]) - Math.abs(a[1])).slice(0, 12);
-  c.append(h('div', { class: 'cols' }, card('Correlation matrix (' + st.mode.toLowerCase() + ' phases)', table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blue: move together. Orange: move opposite. Click a cell to plot that pair. Correlation is not cause: TWS drives most channels at once, so compare within a narrow wind band.')),
+  c.append(h('div', { class: 'cols' }, card('Correlation matrix (' + mode.toLowerCase() + ' phases)', table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blue: move together. Orange: move opposite. Click a cell to plot that pair. Correlation is not cause: TWS drives most channels at once, so compare within a narrow wind band.')),
     card('Strongest links with ' + st.y, table(['Channel', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; R.xy(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
   $('#t-xy .corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { R.xy(); window.scrollTo(0, 0); } });
 };

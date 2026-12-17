@@ -603,6 +603,14 @@ function generatePhases(D, opt, confidentMode, normalized) {
   }
   return stats;
 }
+// Temporary phase boundaries for an exploratory view. Keep the saved phase array intact.
+function replayWindows(D, seconds, ch, excludeTurns) {
+  const cfg={...D.cfg,phaseLen:seconds,phaseGap:0};
+  if(!excludeTurns)cfg.manBefore=cfg.manAfter=0;
+  const temp={...D,ch,cfg,phases:[]};
+  generatePhases(temp,{phaseRules:{scope:'all'}},null,true);
+  return temp.phases;
+}
 function analyse(raw, opt) {
   let D = process(raw, opt);
   if (opt.learnPolar && D.polarSrc === 'none' && D.phases.length >= 40) { const rows = learnPolar(D.phases, 0.7); if (rows.length) { D = process(raw, { ...opt, polar: makePolar(rows, 'learned') }); D.warn.push('No polar loaded and no targets in the log: percentages are relative to a polar learned from this data.'); } }
@@ -782,6 +790,6 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
