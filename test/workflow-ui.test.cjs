@@ -969,6 +969,7 @@ test('polar preview, validation, session override and future boat default are in
   };
   await a.click('Bekijk voorbeeld');
   const original=a.run('A.D.ch.Target_BSP[400]');
+  assert.equal(a.$('#polar-control span').textContent,'Polar & targets');
   a.$('#polar-control').click();assert.ok(a.$('.polar-preview canvas'));
   await load('nonsense','bad.pol');
   assert.ok(a.$('.polar-manager footer button').disabled);

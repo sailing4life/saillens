@@ -463,7 +463,7 @@ const WF = (() => {
     ]);
     const boats=library.boats.map(b=>[b.name,library.sessions.filter(s=>s.boatId===b.id).length,
       bar(btn('Nieuwe sessie',safe(()=>create(b.id)),true),btn('Instellingen',()=>{WF.editBoatId=b.id;show('boat');}))]);
-    const search=h('input',{id:'session-search',type:'search',placeholder:'Zoek boot, sessie of datum','aria-label':'Sessies zoeken'});
+    const search=h('input',{id:'session-search',type:'search',placeholder:'Sessies zoeken',title:'Zoek boot, sessie of datum','aria-label':'Sessies zoeken'});
     const grid=table(['Boot','Sessie','Start log','Duur',''],rows);
     const selected=recent.findIndex(r=>r.id===session?.id);
     if(selected>=0)grid.querySelector('tbody').rows[selected].classList.add('current-session');

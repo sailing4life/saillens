@@ -110,8 +110,8 @@ const DeskUI=(()=>{
     ref.hidden=!s||['boat','season'].includes(tab);
     if(s){
       const label=Workbench.polarSource();
-      ref.querySelector('span').textContent=A.polar?'Polar':A.D?.polarSrc==='log'?'Logtargets':'+ Polar';
-      ref.querySelector('small').textContent=A.polar?label:'';
+      ref.querySelector('span').textContent='Polar & targets';
+      ref.querySelector('small').textContent=label;
       ref.title='Polar & targets · '+label+' · '+s.name;
       ref.setAttribute('aria-label',ref.title);
     }
