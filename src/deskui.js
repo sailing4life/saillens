@@ -3,6 +3,9 @@
 const DeskUI=(()=>{
   const paths={
     ...Object.fromEntries(TABS.flatMap(([,items])=>items.map(([id,,path])=>[id,path]))),
+    layout:'M1 2h14v12H1zM10 2v12M1 8h9',wide:'M1 2h14v12H1zM10 2v6M1 8h14',
+    fit:'M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',
+    polar:'M3 14V2m0 12h11M3 4c4 0 10 3 10 6q0 4-10 4M3 14l7-8',
     home:'M1 4h6l2 2h6v7H1zM2 3h4',boat:'M8 1v10m1-9 5 8H9M6 4l-4 6h4M1 12h14l-2 2H4z',
     search:'M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0zM10 10l4 4',
     rail:'M1.5 2.5h13v11h-13zM6 3v10',theme:'M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0M8 2v12',
@@ -36,6 +39,8 @@ const DeskUI=(()=>{
     try{compact=(localStorage.getItem('saillens-compact')??(innerWidth<1100?'1':'0'))==='1';}catch{}
     const button=$('#toggle-rail');
     button.append(icon('rail'));rail();
+    const ref=h('button',{id:'polar-control',type:'button',hidden:true,onclick:()=>Workbench.polarDialog()},icon('polar'),h('span'),h('small'));
+    $('.topbar .sp').after(ref);
     button.onclick=()=>{
       if(mobile()){rail(true);$('#find-view').focus();return;}
       compact=!compact;rail();
@@ -101,10 +106,25 @@ const DeskUI=(()=>{
       }
     }
     $('#title').textContent=labels.get(tab)||TITLE[tab];
+    const ref=$('#polar-control');
+    ref.hidden=!s||['boat','season'].includes(tab);
+    if(s){
+      const label=Workbench.polarSource();
+      ref.querySelector('span').textContent=A.polar?'Polar':A.D?.polarSrc==='log'?'Logtargets':'+ Polar';
+      ref.querySelector('small').textContent=A.polar?label:'';
+      ref.title='Polar & targets · '+label+' · '+s.name;
+      ref.setAttribute('aria-label',ref.title);
+    }
     $('#status').hidden=workspace;
     $('#status').title=$('#status').textContent;
     $('#session-time').textContent=!workspace&&A.D?dstr(iT(A.D.i0)).split(' ')[0]+' · '+dur(A.D.i1-A.D.i0):'';
     const old=flow.scrollTop;flow.replaceChildren();
+    let tools=$('#analysis-tools');
+    if(!tools){
+      tools=h('nav',{id:'analysis-tools',class:'noprint','aria-label':'Analyseweergaven'});
+      $('.topbar').after(tools);
+    }
+    tools.hidden=!inside;tools.replaceChildren();
     function group(name,items){
       const section=h('section',{'aria-label':name},h('h6',{},name));
       for(const [id,label] of items){
@@ -115,16 +135,25 @@ const DeskUI=(()=>{
       }
       flow.append(section);
     }
-    if(inside){
-      group('Sessie',[prep[1],analysis[1]]);
-      group('Analyse · v'+version,modules);
-      group('Werkruimte',[library[0],prep[3],prep[5]]);
-    }else{
-      group('Werkruimte',library);
-      if(s){
-        group('Sessie',[prep[1],prep[0],prep[2],prep[3]]);
-        group('Instrumenten',prep.slice(4));
-        group('Resultaten',analysis);
+    group('Werkruimte',library);
+    if(s){
+      group('Sessie',[prep[0],prep[1],prep[2],prep[3]]);
+      group('Instrumenten',prep.slice(4));
+      group('Debrief',analysis);
+      if(inside){
+        flow.querySelector('[data-tab=analysis]').setAttribute('aria-current','location');
+        const byId=new Map(modules);
+        for(const [group,ids] of [['Race',['analysis','prestart','man','wind']],['Performance',['perf','polar','sails','ml']],['Data',['daycharts','xy','dist','summary']]]){
+          const part=h('div',{'aria-label':group,role:'group'});
+          for(const id of ids){
+            const name=byId.get(id);
+            part.append(h('button',{type:'button','data-tab':id,title:name,'aria-label':name,
+              'aria-current':id===tab?'page':null,onclick:go(id)},name));
+          }
+          tools.append(part);
+        }
+        if(version)flow.querySelector('[data-tab=analysis]').append(h('small',{},'v'+version));
+        tools.querySelector('[aria-current]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
       }
     }
     flow.scrollTop=old;

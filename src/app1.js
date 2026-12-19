@@ -251,7 +251,7 @@ R.xy = () => {
 /* ---------------- Polar ---------------- */
 function polarRows() { const P = (!season() && A.D && A.D.P) || A.polar; if (P) return { rows: P.rows, P, src: P.src === 'file' ? 'Polar file' + (A.files.polar ? ' ' + A.files.polar : '') : 'Polar learned from this data' }; return { rows: SL.learnPolar(pool(), 0.7), src: 'Curves learned from the phases (no polar file loaded)' }; }
 function drawPolar(cv, o) {
-  const { rows } = polarRows(), ps = phases(), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 640, dp = window.devicePixelRatio || 1;
+  const rows = o.rows || polarRows().rows, ps = o.ps || phases(), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 640, dp = window.devicePixelRatio || 1;
   cv.width = W * dp; cv.height = H * dp; cv.style.height = H + 'px'; const c = cv.getContext('2d'); c.setTransform(dp, 0, 0, dp, 0, 0); c.clearRect(0, 0, W, H); cv._hits = [];
   const tw = rows.map(r => r.tws), hide = o.hide || {}, vis = rows.filter(r => !hide[r.tws]);
   const mx = Math.max(4, ...ps.map(p => p.v.BSP).filter(fin), ...vis.flatMap(r => r.pts.map(p => p[1]))) * 1.05, R0 = Math.min(H / 2 - 26, W - 80), ox = 36, oy = H / 2, sc = R0 / mx;
@@ -268,7 +268,7 @@ R.polar = () => {
   const c = pane('polar'), st = A.pol = A.pol || { hide: {} }, cv = h('canvas'), { rows, src, P } = polarRows();
   const leg = h('div', { class: 'legend noprint' }), wrap = h('div', {}, cv);
   const tg = rows.filter(r => r.up).map(r => [{ t: r.tws, c: 'b' }, f1(r.up.twa), f1(r.up.bsp, 2), f1(r.up.vmg, 2), f1(r.dn.twa), f1(r.dn.bsp, 2), f1(r.dn.vmg, 2)]);
-  c.append(h('div', { class: 'polgrid' }, card('Polar and phases', bar(filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Show all'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Hide all')), h('p', { class: 'muted' }, src + '. Points are phases, coloured by the nearest TWS curve (circle port, triangle starboard); squares are targets. Click a TWS to show or hide it.'), leg, wrap),
+  c.append(h('div', { class: 'polgrid' }, card('Polar en gevaren fases', bar(filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Alles tonen'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Alles verbergen')), h('p', { class: 'muted' }, src + '. Cirkel = port, driehoek = stuurboord, vierkant = target. Klik op een windsnelheid om de curve te wisselen.'), leg, wrap),
     card('Targets', tg.length ? table(['TWS', 'Up TWA', 'Up BSP', 'Up VMG', 'Dn TWA', 'Dn BSP', 'Dn VMG'], tg, 'num') : h('p', { class: 'muted' }, 'Load a polar file to see its targets.'), P ? bar(h('button', { onclick: () => dl('polar_export.txt', SL.polarText(P.rows)) }, 'Export polar (Expedition format)')) : null)));
   const draw = () => { const r = drawPolar(cv, { hide: st.hide }); leg.textContent = ''; r.tw.forEach(w => leg.append(h('button', { class: 'lg' + (st.hide[w] ? ' off' : ''), onclick: () => { st.hide[w] = !st.hide[w]; draw(); } }, h('i', { style: 'background:' + r.col(w) }), 'TWS ' + w))); }; draw();
 };

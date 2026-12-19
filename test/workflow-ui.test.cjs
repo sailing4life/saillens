@@ -793,7 +793,8 @@ test('jump to a specialist view via search, keep preparation checks and reset fi
   await a.click('Fases maken en analyse openen');
   for(let n=0;n<100&&a.run('A.tab')!=='perf';n++)await pause(10);
   assert.equal(a.run('A.tab'),'perf');
-  assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'perf');
+  assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'analysis');
+  assert.equal(a.$('#analysis-tools [aria-current]').dataset.tab,'perf');
   a.fill('#analysis-tack','Port');
   assert.equal(a.$('.analysis-strip #analysis-tack.in-use').value,'Port');
   await a.click('Prestart');assert.equal(a.$('#analysis-tack').value,'Port');
@@ -920,6 +921,72 @@ test('mobile drawer returns focus on escape, and resizing keeps the debrief draf
   Object.defineProperty(work,'clientWidth',{value:600});
   a.w.dispatchEvent(new a.w.Event('resize'));await pause(240);
   assert.equal(a.$('#debrief-note').value,'Tack 3 opnieuw bekijken');
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('filtered race overview ignores unrelated replay zoom and opens the right leg',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');
+  a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
+  a.run("WF.session.viewport=[0,90];A.cur=12;show('analysis')");
+  a.fill('#analysis-race','2');
+  const blocks=JSON.parse(a.run("JSON.stringify(SL.replayBlocks(A.D).filter(b=>b.race===2))"));
+  assert.ok(blocks.length);
+  assert.equal(+a.$('#t-analysis input[aria-label="Tijdcursor"]').min,blocks[0].lo);
+  assert.equal(a.run('A.cur'),blocks[0].lo);
+  assert.equal(a.$('.leg-matrix tbody').rows.length,blocks.length);
+  assert.equal(a.$('#analysis-tools').querySelectorAll('button').length,12);
+  assert.ok(a.$('#wf-flow button[data-tab=setup]'));
+  a.$('.leg-matrix .leg-open').click();
+  assert.equal(a.run('A.tab'),'replay');
+  assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[blocks[0].lo,blocks[0].hi]);
+  assert.equal(a.run('WF.session.replayRace'),'2');
+  assert.ok(a.$('#analysis-tools').hidden);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('replay keeps independent chart and polar controls and supports a session shortcut',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');await a.click('Boten & sessies');
+  a.$('.home-legs button').click();
+  assert.equal(a.run('WF.rangeIndices()[0]'),300);
+  const selected=a.run('JSON.stringify(WF.session.selections)');
+  a.$('.layout-choice').click();assert.ok(a.$('.prep-desk.wide-timeline'));
+  a.$('.polar-trace').click();
+  await a.click('Metingen');
+  assert.equal(a.$('.polar-trace').getAttribute('aria-pressed'),'false');
+  assert.ok(a.$('.prep-desk.wide-timeline'));
+  assert.equal(a.run('JSON.stringify(WF.session.selections)'),selected);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('polar preview, validation, session override and future boat default are independent',async()=>{
+ const a=await app();try{
+  const load=async(text,name)=>{
+    const upload=a.$('#polar-file');
+    Object.defineProperty(upload,'files',{value:[{name,text:async()=>text}],configurable:true});
+    await upload.onchange();
+  };
+  await a.click('Bekijk voorbeeld');
+  const original=a.run('A.D.ch.Target_BSP[400]');
+  a.$('#polar-control').click();assert.ok(a.$('.polar-preview canvas'));
+  await load('nonsense','bad.pol');
+  assert.ok(a.$('.polar-manager footer button').disabled);
+  assert.equal(a.run('A.D.ch.Target_BSP[400]'),original);
+  await load('6 40 4 100 5 150 4\n18 40 6 100 7 150 6','custom.pol');
+  assert.equal(a.$('.polar-preview tbody').rows.length,2);
+  assert.equal(a.run('A.D.ch.Target_BSP[400]'),original);
+  await a.click('Toepassen op deze sessie');
+  const after=a.run('A.D.ch.Target_BSP[400]');
+  assert.notEqual(after,original);assert.equal(a.run('A.files.polar'),'custom.pol');
+  assert.equal(a.run('WF.library.boats[0].polar'),null);
+  await a.click('Bootinstellingen');await a.click('Polar toevoegen');
+  await load('6 40 5 100 6 150 5\n18 40 7 100 8 150 7','default.pol');
+  await a.click('Opslaan voor nieuwe sessies');
+  assert.equal(a.run('A.D.ch.Target_BSP[400]'),after);
+  await a.run('WF.create(WF.library.boats[0].id)');
+  assert.equal(a.run('A.files.polar'),'default.pol');
+  assert.equal(a.run('A.polar.rows[0].pts[0][1]'),5);
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });

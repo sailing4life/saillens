@@ -58,10 +58,11 @@ const PrepDesk = (() => {
     const strip=h('canvas',{'aria-label':'Tijdgrafiek. Klik voor tijdcursor, sleep voor een tijdvak.',class:'desk-strip'});
     const mapBox=h('div',{class:'desk-mapbox'},map),stripBox=h('div',{class:'desk-stripbox'},strip);
     const clock=h('strong'),rangeLabel=h('span',{class:'time-range'});
-    const telemetry=['BSP','TWS','TWA','TWD','Heel','AWA'].filter(k=>D.ch[k]).map(k=>({k,value:h('strong')}));
+    const telemetry=['BSP','TWS','TWA','TWD','Heel',D.ch.Rudder?.some(fin)?'Rudder':'AWA'].filter(k=>D.ch[k]).map(k=>({k,value:h('strong')}));
+    const target=h('small'),windAngle=h('small');
     const status=h('div',{class:'desk-read','aria-label':'Meetwaarden bij tijdcursor'},
       h('div',{},h('small',{},'Cursor'),clock),
-      telemetry.map(({k,value})=>h('div',{},h('small',{},k+' · '+replayUnit(k)),value)));
+      telemetry.map(({k,value})=>h('div',{},h('small',{},k+' · '+replayUnit(k)),value,multi&&k==='BSP'?target:multi&&k==='TWA'?windAngle:null)));
     const idx=t=>Math.round((t-D.raw.t0)/1000),clip=(v,a,b)=>Math.max(a,Math.min(b,v));
     const [lo,hi]=(s.viewport||[D.i0,D.i1]).map(v=>clip(v,D.i0,D.i1));
     A.cur=clip(A.cur,lo,hi-1);
@@ -106,7 +107,7 @@ const PrepDesk = (() => {
         h('label',{title:mapOnline?'Kaarttegels van OpenStreetMap':'Alleen online beschikbaar'},showTiles,' Achtergrondkaart')));
     layers.addEventListener('keydown',e=>{if(e.key==='Escape')layers.open=false;});
     layers.addEventListener('focusout',e=>{if(e.relatedTarget&&!layers.contains(e.relatedTarget))layers.open=false;});
-    const mapBar=bar(orient,button('−',()=>zoom(1/1.4),{'aria-label':'Kaart uitzoomen'}),button('+',()=>zoom(1.4),{'aria-label':'Kaart inzoomen'}),button('Pas track in',fit));
+    const mapBar=bar(orient,button('−',()=>zoom(1/1.4),{'aria-label':'Kaart uitzoomen'}),button('+',()=>zoom(1.4),{'aria-label':'Kaart inzoomen'}),button(DeskUI.icon('fit'),fit,{title:'Pas track in','aria-label':'Pas track in'}));
     let selecting=false,anchor=null;
     const pickTrack=button('Selecteer op track',()=>{stop();setPick(!selecting);draw();},
       {'aria-pressed':'false',id:'replay-track-select',disabled:!g||!fin(g.bx[0])});
@@ -148,11 +149,27 @@ const PrepDesk = (() => {
       timeControls.prepend(options.profile,button('Grafieken',options.settings),button('+ Event',options.addEvent));
     }
     const desk=h('div',{class:'prep-desk'+(pair?' desk-pair':'')},h('section',{class:'desk-spatial'},status,h('div',{class:'map-controls'},mapBar,layers),mapBox),side,h('section',{class:'desk-time'},timeControls,stripBox,replay));
+    if(multi){
+      const layout=button('',()=>{s.wideTimeline=!desk.classList.contains('wide-timeline');arrange();WF.touch();},{class:'layout-choice'});
+      function arrange(){
+        const wide=s.wideTimeline??false;
+        desk.classList.toggle('wide-timeline',wide);
+        layout.replaceChildren(DeskUI.icon(wide?'layout':'wide'));
+        layout.title=wide?'Vergroot het analysepaneel':'Tijdgrafieken over de volle breedte';
+        layout.setAttribute('aria-label',layout.title);
+        layout.setAttribute('aria-pressed',String(wide));
+      }
+      timeControls.append(layout);arrange();
+    }
     const mobileToggle=button('',()=>{s.deskList=!s.deskList;mobile();schedule();},{class:'desk-mobile-toggle'});
     function mobile(){desk.classList.toggle('desk-list-open',!!s.deskList);mobileToggle.textContent=s.deskList?'Kaart tonen':title+' tonen';}
     mobile();container.append(mobileToggle,desk);
     if(g&&s.viewport){const bx=[Infinity,-Infinity],by=[Infinity,-Infinity];for(let i=lo;i<hi;i++)if(fin(g.x[i])&&fin(g.y[i])){bx[0]=Math.min(bx[0],g.x[i]);bx[1]=Math.max(bx[1],g.x[i]);by[0]=Math.min(by[0],g.y[i]);by[1]=Math.max(by[1],g.y[i]);}if(fin(bx[0]))bounds={bx,by};}
     const channels=options.channels||(pair?[...new Set([key,'AWA','TWD','Heel'])].filter(k=>D.ch[k]):[key]);
+    if(multi)for(const {k,value} of telemetry){
+      const index=channels.indexOf(k);
+      if(index!==-1)value.parentElement.style.setProperty('--reading',SER(index));
+    }
     const sourceMode=pair&&(s.sources||[]).some(f=>f.kind==='log'&&f.text);
     if(pair){
       const picker=sel('pair-trace-mode',sourceMode?['Logsamples','Analyse 1 Hz']:['Analyse 1 Hz'],sourceMode&&s.pairTraceMode!=='Analyse 1 Hz'?'Logsamples':'Analyse 1 Hz',v=>{s.pairTraceMode=v;WF.touch();show(A.tab);});
@@ -181,6 +198,20 @@ const PrepDesk = (() => {
         }
         if(runs.length)lanes.push({label,color,runs});
       }
+    }
+    const polarTrace=multi&&channels.includes('BSP')&&D.ch.Polar_BSP?.subarray(lo,hi).some(fin)
+      ?SL.timeTrace(D,'Polar_BSP',lo,hi):null;
+    let withPolar=!!polarTrace&&s.replayShowPolar!==false;
+    if(polarTrace){
+      const toggle=button('Polar BSP',()=>{
+        withPolar=!withPolar;s.replayShowPolar=withPolar;
+        toggle.setAttribute('aria-pressed',String(withPolar));invalidate();WF.touch();
+      },{class:'polar-trace','aria-pressed':String(withPolar),title:'Stippellijn bij BSP · polarsnelheid op de gevaren hoek'});
+      timeControls.children[1].after(toggle);
+    }
+    function limits(seriesRow){
+      const {k,min,max}=seriesRow;
+      return withPolar&&k==='BSP'&&fin(min)?[Math.min(min,polarTrace.min),Math.max(max,polarTrace.max)]:[min,max];
     }
     const phaseReadout=h('span',{class:'desk-phase-readout'});mapBox.append(phaseReadout);
     let baseKey=null,linked=[],preview=null;
@@ -220,7 +251,8 @@ const PrepDesk = (() => {
         for(const [a,b,name]of runs){const width=X(b)-X(a);c.fillStyle=alpha(css(color),.4);c.fillRect(X(a),y+1,width,laneHeight-2);
           if(width>name.length*7+8){c.fillStyle=css('--ink');c.fillText(name,X(a)+4,y+laneHeight/2);}}
       });
-      series.forEach(({k,pts,min,max,logged},j)=>{
+      series.forEach((trace,j)=>{
+        const {k,pts,logged}=trace,[min,max]=limits(trace);
         const y=3+j*row;c.strokeStyle=css('--line');c.beginPath();c.moveTo(left,y+row);c.lineTo(W-right,y+row);c.stroke();
         c.fillStyle=SER(j);c.textAlign='left';
         const u=replayUnit(k),name=pair?k+' · '+(logged?'log':'1 Hz'):k+(u?' '+u:'');
@@ -236,6 +268,15 @@ const PrepDesk = (() => {
         if(k.endsWith('%')&&min<100&&max>100){
           c.fillStyle=alpha(css('--ink2'),.48);
           c.fillRect(left,y+row-4-(100-min)/(max-min)*(row-8),W-left-right,1);
+        }
+        if(withPolar&&k==='BSP'&&fin(min)){
+          c.save();c.strokeStyle=css('--s5');c.setLineDash([5,3]);c.lineWidth=1.4;c.beginPath();let line=false;
+          for(const [i,v]of polarTrace.pts){
+            if(!fin(v)){line=false;continue;}
+            const py=y+row-4-(max===min?.5:(v-min)/(max-min))*(row-8);
+            if(line)c.lineTo(X(i),py);else c.moveTo(X(i),py);line=true;
+          }
+          c.stroke();c.restore();
         }
         c.strokeStyle=SER(j);c.lineWidth=1.6;c.beginPath();let on=false;
         c.fillStyle=SER(j);
@@ -278,7 +319,8 @@ const PrepDesk = (() => {
         if(multi){
           const row=(H-26)/series.length;
           cursor.font='600 11px system-ui';cursor.textBaseline='middle';
-          series.forEach(({k,min,max,ref},j)=>{
+          series.forEach((trace,j)=>{
+            const {k,ref}=trace,[min,max]=limits(trace);
             const v=D.ch[k][A.cur],value=fin(ref)?ref+SL.w180(v-ref):v;
             if(row>=24){
               cursor.fillStyle=css('--ink');cursor.fillText(f1(v,2),6,3+(j+.73)*row,left-46);
@@ -294,8 +336,14 @@ const PrepDesk = (() => {
       slider.value=clip(A.cur,lo,hi-1);slider.setAttribute('aria-valuetext',tstr(iT(A.cur)));
       const p=phaseAt(A.cur);phaseReadout.textContent=p&&showPhases.checked?'Fase '+p.index+' · '+phaseStyles[p.state][0]:'';
       clock.textContent=tstr(iT(A.cur));for(const {k,value} of telemetry)value.textContent=f1(D.ch[k][A.cur],k==='BSP'?2:1);
+      if(multi){
+        const bsp=D.ch.Target_BSP?.[A.cur],angle=D.ch.Target_TWA?.[A.cur];
+        target.textContent=fin(bsp)?'Doel '+f1(bsp,2):'';
+        windAngle.textContent=fin(angle)?'Doel ±'+f1(angle,1)+'°':'';
+        
+      }
       rangeLabel.classList.toggle('selected',!!s.selections.analysis);
-      rangeLabel.textContent=s.selections.analysis?tstr(s.selections.analysis.start)+' – '+tstr(s.selections.analysis.end):'Klik voor cursor · sleep voor tijdvak';
+      rangeLabel.textContent=s.selections.analysis?tstr(s.selections.analysis.start)+' – '+tstr(s.selections.analysis.end):'Sleep voor selectie';
     }
     function schedule(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw);}
     function timeAt(e){return clip(Math.round(lo+(e.offsetX-left)*dt/(chartWidth-left-right)),lo,hi);}

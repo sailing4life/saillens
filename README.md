@@ -2,6 +2,12 @@
 
 Boat-first sailing analysis runs in the browser. The hosted app can synchronize a session across devices when its owner enables online storage.
 
+## Starting a debrief
+
+- Use **Polar** in the top bar to inspect the active source, preview a file and apply it to this session. **Bootinstellingen → Polar & targets** sets the default for future sessions. Importing a polar alongside a log in **Log** updates both the session and boat default.
+- In **Boten & sessies**, open any marked leg directly from the track preview. In **Replay**, toggle the dashed **Polar BSP** curve on the speed trace. It represents the polar speed at the measured angle. The target readouts refer to the optimum angle. The layout button switches between a full-height inspector and a full-width timeline.
+- **Analyse → Overzicht** groups the filtered seconds by leg, or suggested sailing block if there are no race events. The table shows arithmetic means of valid seconds per channel. VMG percentages exclude reaching samples. Open a row to inspect its complete interval in Replay, including observations outside the analytical filters. Additional analysis views sit above the common filters.
+
 ## Analysis workspace
 
 Open **Bekijk voorbeeld** to work through the synthetic training log. The preview alone does not create a session. For your first boat you can select the files and enter the boat name together. Use **⌘ K** or **Ctrl K** to find a view. Opening a saved analysis still requires a valid preparation version. Collapse the navigation with the button next to the page title.

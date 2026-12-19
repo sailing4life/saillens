@@ -35,11 +35,11 @@ const STUDIO=(()=>{
   PrepDesk.dialog('Uitgebreide analyse',h('div',{},body));
  }
  function chrome(){DeskUI.chrome(prep,modules,openAnalysis,latest()?.number);}
- function filteredD(){const D=A.D,f={...(S().analysisFilter||{}),range:S().selections.analysis};const mask=Uint8Array.from({length:D.n},(_,i)=>SL.sampleMatches(D,i,f)&&SL.performanceAllowed({start:iT(i),end:iT(i+1)},S().reviews));const allow=i=>mask[i];const ch={};for(const [k,a]of Object.entries(D.ch))ch[k]=Float64Array.from(a,(v,i)=>allow(i)?v:NaN);const out={...D,ch,phases:WF.filteredPhases(D.phases),mans:D.mans.filter(m=>allow(m.i))};out.legs=SL.buildLegs(out);out.sum=SL.summary(out);return out;}
+ function filteredD(){const D=A.D,f={...(S().analysisFilter||{}),range:S().selections.analysis};const mask=Uint8Array.from({length:D.n},(_,i)=>SL.sampleMatches(D,i,f)&&SL.performanceAllowed({start:iT(i),end:iT(i+1)},S().reviews));const allow=i=>mask[i];const ch={};for(const [k,a]of Object.entries(D.ch))ch[k]=Float64Array.from(a,(v,i)=>allow(i)?v:NaN);const out={...D,ch,_geo:undefined,_geoLogged:undefined,phases:WF.filteredPhases(D.phases),mans:D.mans.filter(m=>allow(m.i))};out.legs=SL.buildLegs(out);out.sum=SL.summary(out);return out;}
  function analysisHeader(c){
   c.querySelectorAll('.wf-selection').forEach(e=>e.remove());
   const s=S(),f=s.analysisFilter||{},r=s.selections.analysis,options=phaseChoices(A.D);
-  function apply(next){s.analysisFilter=next;A.ml={};WF.touch();show(A.tab);}
+  function apply(next){s.analysisFilter=next;A.view={z:1,x:0,y:0};A.ml={};WF.touch();show(A.tab);}
   const fields=Object.entries(phaseFilterLabels).map(([k,label])=>{
    const values=options[k];
    if(f[k]&&!values.includes(String(f[k])))values.push(String(f[k]));
@@ -270,7 +270,7 @@ const STUDIO=(()=>{
    extended,card('Voortgang',help(`${SL.approvedPairs(D,s).length} bruikbare goedgekeurde paren. Overslaan heeft geen invloed op de manoeuvre-performanceanalyse.`),table(['Tijd','Manoeuvre','Beoordeling',''],list.map((x,i)=>{const q=s.manoeuvrePairs[SL.pairKey(D,x)];return [tstr(iT(x.i)),x.type,verdict(q),button('Open manoeuvre',()=>go(i))];}))));
  }
  function daycharts(){
-  const c=pane('daycharts'),D=A.D,[lo,hi]=WF.rangeIndices(),vars=varList();
+  const c=pane('daycharts'),D=A.D,[lo,hi]=Workbench.extent(D,'BSP',WF.rangeIndices()),vars=varList();
   WF.timePanel(c);
   const channels=S().dayChannels||=['BSP','TWA','TWD'].filter(k=>D.ch[k]);
   channels.forEach((k,j)=>{
