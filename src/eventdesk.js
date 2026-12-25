@@ -11,7 +11,7 @@ const EventDesk=(()=>{
       if(e.type==='RaceStartGun')maxRace=Math.max(maxRace,Number(e.attr)||0);
       if(e.tl>time)continue;
       if(e.type==='RaceStartGun'){race=e.attr;mark=0;}
-      if(e.type==='RaceMark')mark=Math.max(mark+1,+e.attr||0);
+      if(e.type==='RaceMark'&&!SL.offsetMark(e.attr))mark=Math.max(mark+1,+e.attr||0);
       if(e.type==='RaceFinish'||e.type==='DayStop')race=null;
       if(e.type==='SailsUp')sails=e.attr;
     }
@@ -101,7 +101,7 @@ const EventDesk=(()=>{
         next=next.map(e=>{
           if(e===item)active=true;
           else if(['RaceStartGun','RaceFinish','DayStop'].includes(e.type))active=false;
-          else if(active&&e.type==='RaceMark')return {...e,attr:String(++n)};
+          else if(active&&e.type==='RaceMark')return {...e,attr:SL.offsetMark(e.attr)?n+'dog':String(++n)};
           return e;
         });
       }

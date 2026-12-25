@@ -52,3 +52,17 @@ test('manoeuvres follow the windows and rejections saved in the event file',()=>
  assert.equal(E.mans.length,D.mans.length,'a rejected manoeuvre stays in the list');
  for(const m of usable.slice(2))assert.equal(at(m).loss,m.loss,'others are unaffected');
 });
+
+test('an Expedition log without its line of channel numbers is refused instead of misread',()=>{
+  const head='!Boat,Utc,BSP,AWA,AWS,TWA,TWS,TWD,HDG',ids='!boat,0,1,2,3,4,5,6,13';
+  const rows=Array.from({length:30},(_,i)=>`0,${(46000.5+i/86400).toFixed(7)},1,7.5,4,40,5,12,6,200,13,160`).join('\n');
+  assert.equal(SL.parseLog([head,ids,rows].join('\n')).ch.HDG[5],160);
+  assert.throws(()=>SL.parseLog([head,rows].join('\n')),/kanaalnummers/);
+});
+
+test('an offset mark stays inside the leg its top mark started',()=>{
+  const raw={t0:Date.UTC(2026,5,1,10),n:900,ch:{}};for(const [k,v] of [['BSP',7],['TWA',42],['TWS',12],['TWD',200],['HDG',158]])raw.ch[k]=new Float64Array(900).fill(v);
+  const at=(s,type,attr)=>({type,attr,tl:raw.t0+s*1000});
+  const D=SL.analyse(raw,{polar:SL.demo().polar,events:{events:[at(0,'RaceStartGun','1'),at(300,'RaceMark','1'),at(350,'RaceMark','1dog'),at(600,'RaceMark','2'),at(850,'RaceFinish','1')]},cfg:{evOff:0,logOff:0}});
+  assert.deepEqual([100,320,400,700].map(i=>D.L.leg[i]),[1,2,2,3]);
+});

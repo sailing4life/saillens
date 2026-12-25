@@ -265,7 +265,7 @@ test('explicit phases, pair review, immutable reports and new saved versions',as
   a.run("show('cal')");a.fill('#draft-bspK','1.02');await a.click('Voorstel toepassen');assert.equal(a.run('JSON.stringify(WF.session.phaseBuild.ranges)'),ranges);
   await a.run('STUDIO.publish()');assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.analysisVersions.length'),1);
   a.run("show('dist')");await a.click('Voeg toe aan rapport');const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
-  a.run("show('report')");a.fill('[aria-label="Toelichting 1"]','Snelheid verder onderzoeken');a.fill('[aria-label="Reporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
+  a.run("show('report')");a.fill('[aria-label="Toelichting 1"]','Snelheid verder onderzoeken');a.fill('[aria-label="Rapporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
   a.run("show('cal')");a.fill('#draft-bspK','1.04');await a.click('Voorstel toepassen');assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('JSON.stringify(WF.session.reportItems[0].blocks)'),JSON.stringify(JSON.parse(frozen).blocks));
   await a.run('STUDIO.publish()');assert.equal(a.run('WF.session.analysisVersions.length'),2);

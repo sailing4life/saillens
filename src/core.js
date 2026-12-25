@@ -55,6 +55,8 @@ function* csvRows(text, delimiter = csvDelimiter(text)) {
   if (quoted) throw new Error('CSV contains an unclosed quoted field.');
   if (value || row.length) { row.push(value); yield row; }
 }
+// The offset mark just past a top mark ("1dog", "3dog") belongs to the leg that mark started, as in RaceReplay.
+const offsetMark = attr => /^\d*\s*(dog|offset)/i.test(String(attr || '').trim());
 const csvNumber = s => { const v = String(s ?? '').trim(); return v ? Number(v.replace(',', '.')) : NaN; };
 function parseLog(text, nativeWindow) {
   text = String(text).replace(/^\uFEFF/, '');
@@ -71,6 +73,8 @@ function parseLog(text, nativeWindow) {
       let stamp, start = 1;
       if (expedition) { if (p.length % 2 === 0) { stamp = p[1]; start = 2; } else for (let j = 1; j < p.length - 1; j += 2) if (p[j] === '0') stamp = p[j + 1]; }
       else stamp = di >= 0 && tmi >= 0 && di !== tmi ? p[di] + ' ' + p[tmi] : p[ti >= 0 ? ti : di];
+      // Without the line of channel numbers a number is only a position; one past the header proves they are not the same.
+      if (expedition && !hasIds) for (let j = start; j < p.length - 1; j += 2) if (+p[j] >= keys.length) throw new Error('Dit Expedition-log mist de regel met kanaalnummers (de tweede regel, die met !boat,0,1,2 begint). Gebruik het volledige log.');
       yield { p, stamp, t: parseTime(stamp), start, keys, ids, hasIds, ti, di, tmi };
     }
   }
@@ -241,7 +245,7 @@ function applyEvents(raw, ev, cfg) {
   let race = 0, leg = 0, rs = null;
   for (const e of E) {
     if (e.type === 'RaceStartGun') { if(rs!==null){fill(L.race,rs,e.i,race);fill(L.leg,rs,e.i,leg);} race = +e.attr || race + 1; leg = 1; rs = e.i; e.label = 'Start R' + race; }
-    else if (e.type === 'RaceMark' && rs !== null) { fill(L.race, rs, e.i, race); fill(L.leg, rs, e.i, leg); leg++; rs = e.i; e.label = 'M' + (e.attr || leg - 1); }
+    else if (e.type === 'RaceMark' && rs !== null) { fill(L.race, rs, e.i, race); fill(L.leg, rs, e.i, leg); if (!offsetMark(e.attr)) leg++; rs = e.i; e.label = 'M' + (e.attr || leg - 1); }
     else if ((e.type === 'RaceFinish' || e.type === 'DayStop') && rs !== null) { fill(L.race, rs, e.i, race); fill(L.leg, rs, e.i, leg); rs = null; e.label = e.type === 'RaceFinish' ? 'Finish R' + race : ''; }
     else if (e.type === 'DayStart') L.dayStart = e.i; if (e.type === 'DayStop') L.dayStop = e.i;
   }
@@ -825,6 +829,6 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, offsetMark, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;

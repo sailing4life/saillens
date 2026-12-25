@@ -92,11 +92,11 @@ function evChanged() { A.events.events.sort((a, b) => a.tl - b.tl); A.evDirty = 
 function addEvent(type, attr, comments, tl) {
   const ev = evEnsure(), t = tl ?? idxTl(A.cur);
   if (type === 'RaceStartGun' && !attr) attr = String(ev.events.filter(e => e.type === 'RaceStartGun').length + 1);
-  if (type === 'RaceMark' && !attr) { let n = 1; for (const e of ev.events) { if (e.tl > t) break; if (e.type === 'RaceStartGun') n = 1; else if (e.type === 'RaceMark') n++; } attr = String(n); }
+  if (type === 'RaceMark' && !attr) { let n = 1; for (const e of ev.events) { if (e.tl > t) break; if (e.type === 'RaceStartGun') n = 1; else if (e.type === 'RaceMark' && !SL.offsetMark(e.attr)) n++; } attr = String(n); }
   if (type === 'RaceFinish' && !attr) attr = String(Math.max(1, ev.events.filter(e => e.type === 'RaceStartGun' && e.tl <= t).length));
   ev.events.push({ tl: t, type, attr: attr || '', comments: comments || '' }); evChanged();
 }
-function renumberMarks() { let n = 0, r = 0; for (const e of A.events.events) { if (e.type === 'RaceStartGun') { r++; n = 0; e.attr = String(r); } else if (e.type === 'RaceMark') e.attr = String(++n); else if (e.type === 'RaceFinish') e.attr = String(Math.max(1, r)); } }
+function renumberMarks() { let n = 0, r = 0; for (const e of A.events.events) { if (e.type === 'RaceStartGun') { r++; n = 0; e.attr = String(r); } else if (e.type === 'RaceMark') e.attr = SL.offsetMark(e.attr) ? n + 'dog' : String(++n); else if (e.type === 'RaceFinish') e.attr = String(Math.max(1, r)); } }
 R.events = () => {
   const c = pane('events'), D = A.D, ev = evEnsure(), st = A.est = A.est || { type: 'SailsUp', sails: ['', '', '', ''] }, m = ev.meta;
   const known = [[], [], [], []]; ev.sails.forEach(s => known[s.type === 'Mainsail' ? 0 : s.type === 'Jib' ? 1 : s.type === 'Staysail' ? 2 : 3].push(s.name));
