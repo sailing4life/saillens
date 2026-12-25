@@ -15,7 +15,26 @@ const DayReport=(()=>{
  const raceName=n=>names.names[n]??n,legName=n=>String(n).replace(/^R(\d+)L/,(all,r)=>names.names[r]!=null?'R'+names.names[r]+'L':T('recall ','herstart ')+'L');
  const raceSpan=n=>{let a=-1,b=-1;for(let i=A.D.i0;i<A.D.i1;i++)if(+A.D.L.race[i]===+n){if(a<0)a=i;b=i;}return a<0?null:[a,b+1];};
  function trend(limit,run){const old=A.trend;A.trend={type:'Local (smooth)',fvar:limit?'VMG%':'',fmin:limit?String(limit):'',hide:false,band:false,resid:false};try{run();}finally{A.trend=old;}}
- const xy=(c,mode,x,y,o={})=>has(x)&&has(y)&&blkXY(c,{x,y,mode,by:'Tack',h:205,names:tacks(),xl:label(x),yl:label(y),title:label(y)+T(' vs ',' tegen ')+label(x),...o});
+ /* Every graph has a key and a recipe (axes, colour, trend, filters). The user can change the recipe in the report; a changed
+    recipe that has too little data falls back to the standard graph. */
+ let view={},failed_=[];
+ const recipe=(key,base)=>{const own=view.charts?.[key],s={...base};if(own&&typeof own==='object')for(const k of Object.keys(base))if(own[k]!==undefined)s[k]=own[k];return s;};
+ const tag=(cv,key,kind,mode,spec,base)=>{if(cv)cv.dataset.chart=JSON.stringify({key,kind,mode,spec,base});};
+ function xy(c,mode,x,y,o={}){
+  if(!has(x)||!has(y))return;const key='xy:'+x+'|'+y,t=trendCfg(),base={x,y,color:o.cvar?'v:'+o.cvar:o.by||'Tack',trend:t.type,limit:t.fvar==='VMG%'?t.fmin:'',sails:'',leg:'',tack:'',from:'',to:''},own=recipe(key,base),old=A.trend;
+  const num=v=>v===''||v==null?NaN:+v,draw=s=>{
+   const same=s.x===x&&s.y===y,cvar=/^v:/.test(s.color)&&has(s.color.slice(2))?s.color.slice(2):undefined,by=cvar?'Tack':['Tack','Sails','Race leg','TWS bin'].includes(s.color)?s.color:'Tack',names=by==='Tack'?tacks():undefined;
+   if(!has(s.x)||!has(s.y))return false;const ps=inMode(mode).filter(p=>(!s.sails||p.sails===s.sails)&&(!s.leg||p.raceLeg===s.leg)&&(!s.tack||p.tack===s.tack)&&!(p.v.TWS<num(s.from))&&!(p.v.TWS>num(s.to)));
+   const filters=[s.sails,s.leg&&legName(s.leg),s.tack&&tacks()[s.tack],(fin(num(s.from))||fin(num(s.to)))&&'TWS '+(s.from||'')+'–'+(s.to||'')].filter(Boolean).join(', '),delta=/^Δ/.test(s.y);
+   const plain=same?o:{h:o.h,...(delta?{zero:0}:{})},title=(same&&o.title)||(same&&o.untitled&&!filters?undefined:label(s.y)+T(' vs ',' tegen ')+label(s.x)+(filters?' · '+filters:''));
+   if(by!=='Tack'&&by!==o.by){const ci=catInfo(by);c.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),by==='Race leg'?legName(k):k])));}
+   A.trend={type:SL.TRENDS.includes(s.trend)?s.trend:'Local (smooth)',fvar:s.limit!==''?'VMG%':'',fmin:String(s.limit??''),hide:false,band:false,resid:false};
+   const at=c.childNodes.length,done=blkXY(c,{h:205,xl:label(s.x),yl:label(s.y),...plain,x:s.x,y:s.y,ps,mode,by,cvar,names,title});if(!done)while(c.childNodes.length>=at&&c.lastChild&&/Te weinig fases/.test(c.lastChild.textContent))c.lastChild.remove();return !!done;
+  };
+  const changed=JSON.stringify(own)!==JSON.stringify(base),children=c.childNodes.length;let used=own;
+  try{if(!draw(own)){while(c.childNodes.length>children)c.lastChild.remove();if(!changed)return;failed_.push(key);used=base;if(!draw(base))return;}}finally{A.trend=old;}
+  tag([...c.querySelectorAll('canvas')].at(-1),key,'xy',mode,used,base);
+ }
 
  function dayTable(c,full){
   const s=full.sum,m=meta(),D=full,pct=(a,b)=>b?f1(a/b*100)+'%':'',row=(name,q,d=1)=>q?[name,f1(q.min,d),{t:f1(q.avg,d),c:'b'},f1(q.max,d)]:null;
@@ -65,12 +84,12 @@ const DayReport=(()=>{
  function distribution(c,mode){
   const D=A.D,md=SL.MODES.indexOf(mode);c.append(tackLegend());
   for(const k of ['TWS','absTWA','BSP_trg%','VMG%','abs_heel','abs_rudder']){
-   const key=k==='BSP_trg%'&&!some(k)?'BSPpol%':k;if(!has(key))continue;const P=[],Q=[];
+   const id='hist:'+k,base={v:k==='BSP_trg%'&&!some(k)?'BSPpol%':k},spec=recipe(id,base);if(!has(spec.v)){if(spec.v!==base.v)failed_.push(id);spec.v=base.v;}const key=spec.v;if(!has(key))continue;const P=[],Q=[];
    for(let i=D.i0;i<D.i1;i++)if(D.mode[i]===md&&D.ch.BSP[i]>=D.cfg.minBsp&&fin(D.ch[key][i]))(D.tack[i]<0?P:Q).push(D.ch[key][i]);
-   const all=P.concat(Q);if(all.length<60)continue;
+   const all=P.concat(Q);if(all.length<60){failed_.push(id);continue;}
    let lo=SL.quant(all,.01),hi=SL.quant(all,.99);if(/%/.test(key)){lo=Math.max(lo,70);hi=Math.min(hi,130);}
    const n=30,w=(hi-lo)/n||1,hist=arr=>{const out=new Array(n).fill(0);for(const v of arr){const b=Math.floor((v-lo)/w);if(b>=0&&b<n)out[b]++;}return out.map(x=>x/all.length*100);};
-   const hp=hist(P),hq=hist(Q),cv=h('canvas');c.append(cv);
+   const hp=hist(P),hq=hist(Q),cv=h('canvas');c.append(cv);tag(cv,id,'hist',mode,spec,base);
    const p=plot(cv,{xr:[lo,hi],yr:[0,Math.max(...hp,...hq)*1.1||1],h:170,title:label(key),yl:T('% of time','% van tijd')}),bw=Math.max(1,(p.X(lo+w)-p.X(lo))/2-1);
    [[hp,'--port',0],[hq,'--stbd',bw+1]].forEach(([arr,col,off])=>{p.c.fillStyle=css(col);arr.forEach((v,b)=>{if(v)p.c.fillRect(p.X(lo+b*w)+off,p.Y(v),bw,p.Y(0)-p.Y(v));});});
   }
@@ -79,7 +98,7 @@ const DayReport=(()=>{
  function against(c,mode,by){
   if(by==='Tack')c.append(tackLegend());else{const ci=catInfo(by),ps=inMode(mode);c.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),k])));}
   for(const [y,notes,ysuf]of [['ΔBSP',[T('Faster','Sneller'),T('Slower','Langzamer')],''],['ΔTWA',[T('Lower','Lager'),T('Higher','Hoger')],'°'],['ΔVMG%',[T('Better','Beter'),T('Worse','Slechter')],'%']])
-   blkXY(c,{x:'TWS',y,mode,by,zero:0,notes,h:180,ysuf,names:by==='Tack'?tacks():undefined,xl:y==='ΔVMG%'?'TWS (kn)':''});
+   xy(c,mode,'TWS',y,{by,zero:0,notes,h:180,ysuf,untitled:true,yl:y,xl:y==='ΔVMG%'?'TWS (kn)':''});
  }
  function averages(rows,first){const col=scale('VMG%',[]),a=(ps,k)=>SL.mean(ps.map(p=>p.v[k]).filter(fin));return table([first,T('Phases','Fases'),'TWS','TWA','BSP%','VMG%',T('Heel','Helling')],rows.map(([n,ps,count])=>[{t:n,c:'b'},count??ps.length,f1(a(ps,'TWS')),f1(a(ps,'absTWA')),f1(a(ps,'BSP_trg%')),{t:f1(a(ps,'VMG%')),s:heat(a(ps,'VMG%'),col)},f1(a(ps,'abs_heel'))]),'num');}
  const sailsOf=mode=>{const by={};for(const p of inMode(mode))if(p.sails&&p.sails!=='-'&&!/ only$/.test(p.sails))(by[p.sails]||=[]).push(p);return Object.entries(by).filter(x=>x[1].length>=6).sort((a,b)=>b[1].length-a[1].length);};
@@ -125,7 +144,7 @@ const DayReport=(()=>{
   const D=A.D,[lo,hi]=span,data={...D,i0:lo,i1:hi},G=mapGeom(D),bx=[Infinity,-Infinity],by=[Infinity,-Infinity];
   for(let i=lo;i<hi;i++)if(fin(G.x[i])){bx[0]=Math.min(bx[0],G.x[i]);bx[1]=Math.max(bx[1],G.x[i]);by[0]=Math.min(by[0],G.y[i]);by[1]=Math.max(by[1],G.y[i]);}
   data._geo=G;const speed=some('BSP_trg%')?'BSP_trg%':'BSPpol%';
-  for(const [k,t]of [[speed,label(speed)],['VMG%',label('VMG%')],['TWD','TWD (°)']]){if(!has(k))continue;const cv=h('canvas');c.append(h4(t),cv);drawMap(cv,{data,v:k,h:340,range:span,bounds:{bx,by},barbs:true});}
+  for(const k0 of [speed,'VMG%','TWD']){const id='map:'+k0,base={v:k0},spec=recipe(id,base);if(!has(spec.v)){if(spec.v!==k0)failed_.push(id);spec.v=k0;}const k=spec.v;if(!has(k))continue;const cv=h('canvas');tag(cv,id,'map','',spec,base);c.append(h4(k==='TWD'?'TWD (°)':label(k)),cv);drawMap(cv,{data,v:k,h:340,range:span,bounds:{bx,by},barbs:true});}
  }
 
  let all=null;
@@ -185,12 +204,13 @@ const DayReport=(()=>{
   const items=isolated(o.racing,(box,full)=>{
    if(!A.D.phases.length)throw new Error(o.racing?'Geen fases binnen de races die aan de kwaliteitsfilters voldoen. Kies de hele sessie of pas de filters aan bij Fases.':'Geen fases die aan de kwaliteitsfilters voldoen. Pas ze aan bij Fases.');
    names=SL.reportRaces(A.D,A.events?.events,o.firstRace);
-   const drafts=SL.draftComments(A.D,{lang,calibration:all,events:A.events?.events||[],races:names.races,raceName,previous:previousDay()}),out=[],q=quality();
-   for(const x of sections().filter(x=>o.groups.includes(x.group))){
+   const setup=boat()?.reportSetup?.views||{},was=new Map((S().reportItems||[]).filter(i=>i.day).map(i=>[i.day,i.view])),drafts=SL.draftComments(A.D,{lang,calibration:all,events:A.events?.events||[],races:names.races,raceName,previous:previousDay()}),out=[],q=quality();
+   for(const x of sections().filter(x=>o.only?x.key===o.only:o.groups.includes(x.group))){
     const why=x.skip?.();if(why){skipped.push([x.chapter,x.title].filter(Boolean).join(', ')+' ('+why+')');continue;}
-    const section=h('section',{},h('h3',{},x.title));box.append(section);x.run(section,full);
+    const section=h('section',{},h('h3',{},x.title));box.append(section);view=SL.copy((o.only?o.view:was.get(x.key))||setup[x.key]||{});failed_=[];x.run(section,full);
+    if(o.strict&&failed_.includes(o.strict))throw new Error('Te weinig fases of geen waarden voor deze keuze.');
     const draft=(drafts[x.key]||[]).join(x.key==='notes'?'\n':' ');
-    out.push({...STUDIO.captureBlocks(section),day:x.key,dayRacing:o.racing,lang,chapter:x.chapter,...(x.front?{front:true}:{}),title:x.title,phases:A.D.phases.length,quality:q,note:draft,draftText:draft,...(draft?{noteState:'draft'}:{})});section.remove();
+    out.push({...STUDIO.captureBlocks(section),day:x.key,dayRacing:o.racing,lang,view,chapter:x.chapter,...(x.front?{front:true}:{}),title:x.title,phases:A.D.phases.length,quality:q,note:draft,draftText:draft,...(draft?{noteState:'draft'}:{})});section.remove();
    }
    return out;
   });
@@ -203,16 +223,16 @@ const DayReport=(()=>{
   if(ownNote(was)){out.note=was.note;out.noteState='checked';}return out;
  }
  function place(items){
-  const s=S(),old=(s.reportItems||[]).filter(i=>i.day),rest=(s.reportItems||[]).filter(i=>!i.day),used=new Set();
-  const next=items.map(item=>{const was=old.find(o=>o.day===item.day);if(!was)return item;used.add(was);return merge(was,item);});
+  const s=S(),old=(s.reportItems||[]).filter(i=>i.day),used=new Set();
+  const all_=s.reportItems||[],next=items.map(item=>{const was=old.find(o=>o.day===item.day);if(!was)return item;used.add(was);return merge(was,item);});
   // Sections that no longer exist or were switched off: their own text can still be brought back.
   for(const o of old)if(!used.has(o)&&ownNote(o))(s.reportTrash||=[]).push(o);
-  s.reportItems=[...next,...rest];
+  s.reportItems=SL.mergeOrder(all_,next);
  }
  const title=()=>{const s=S(),m=meta(),date=dstr(A.D.sum.t0).slice(0,10);return [s.profile.name,date,m.desc].filter(Boolean).join(' · ');};
  function run(o){
   const s=S(),b=boat(),{items,skipped}=make(o),conf={...options(),...o};place(items);s.dayReport={racing:conf.racing,groups:conf.groups,lang:conf.lang,author:conf.author,firstRace:conf.firstRace};s.reportTitle||=title();
-  if(b)b.reportSetup={lang:conf.lang,author:conf.author,groups:conf.groups};WF.touch();return {items,skipped};
+  if(b)b.reportSetup={...b.reportSetup,lang:conf.lang,author:conf.author,groups:conf.groups};WF.touch();return {items,skipped};
  }
  /* The first time the report is opened it is already there. After that the user decides when it changes. */
  const failed=new Set();
@@ -240,19 +260,19 @@ const DayReport=(()=>{
    h('fieldset',{class:'day-sections'},h('legend',{},'Onderdelen'),GROUPS.map(([k,t])=>h('label',{},h('input',{type:'checkbox',value:k,checked:groups.has(k),onchange:e=>e.target.checked?groups.add(k):groups.delete(k)}),' '+t))),
    help(exists?'Vernieuwen houdt de tekst die je hebt geschreven of goedgekeurd. Concepten die je nog niet hebt nagekeken volgen de nieuwe cijfers.':'De app schrijft bij elk onderdeel een concepttekst die je nakijkt.'),bar(start),message));
  }
- function refresh(item){
+ function refresh(item,strict){
   const o={...options(),racing:item.dayRacing},found=isolated(o.racing,()=>{lang=o.lang;names=SL.reportRaces(A.D,A.events?.events,o.firstRace);return sections().find(q=>q.key===item.day);});
   if(!found)throw new Error('Dit onderdeel bestaat niet meer. Maak het dagrapport opnieuw.');
-  const {items,skipped}=make({...o,groups:[found.group]}),next=items.find(i=>i.day===item.day);if(!next)throw new Error(skipped[0]||'Geen gegevens voor dit onderdeel.');return merge(item,next);
+  const {items,skipped}=make({...o,only:item.day,view:item.view||{},strict}),next=items.find(i=>i.day===item.day);if(!next)throw new Error(skipped[0]||'Geen gegevens voor dit onderdeel.');return merge(item,next);
  }
  /* What the cover, the page and the Word file all show. */
  function cover(){
   const s=S(),o=options(),m=A.events?.meta||{},en=o.lang!=='nl',n=A.D?SL.reportRaces(A.D,A.events?.events,o.firstRace).races.length:0;
   const title=s.reportTitle||s.name,date=A.D?dstr(A.D.sum.t0).slice(0,10):'';
-  return {title,lines:[[m.desc,place_(m)].filter(t=>t&&!title.includes(t)).join(' · '),[date&&!title.includes(date)?date:'',n?n+(en?n===1?' race':' races':n===1?' race':' races'):''].filter(Boolean).join(' · '),o.author],author:o.author,contents:en?'Contents':'Inhoud',draftLabel:en?'Draft, not checked:':'Concept, niet nagekeken:',other:en?'Added graphs':'Toegevoegde grafieken'};
+  return {title,lines:[[m.desc,place_(m)].filter(t=>t&&!title.includes(t)).join(' · '),[date&&!title.includes(date)?date:'',n?n+(en?n===1?' race':' races':n===1?' race':' races'):''].filter(Boolean).join(' · '),o.author],author:o.author,contents:en?'Contents':'Inhoud',draftLabel:en?'Draft, not checked:':'Concept, niet nagekeken:',other:en?'Added':'Toegevoegd'};
  }
  function word(){
-  const s=S(),c=cover(),items=s.reportItems.map(i=>({front:i.front,chapter:i.chapter||c.other,title:i.title,blocks:i.blocks,note:String(i.note||'').split('\n').map(t=>t.trim()).filter(Boolean),draft:i.noteState==='draft'}));
+  const s=S(),c=cover(),names=SL.chapters(s.reportItems,c.other),items=s.reportItems.map((i,k)=>({front:i.front,chapter:names[k]||c.other,title:i.title,blocks:SL.visibleBlocks(i).map(x=>x.block),note:String(i.note||'').split('\n').map(t=>t.trim()).filter(Boolean),draft:i.noteState==='draft'}));
   return SL.docx({...c,items});
  }
  return {dialog,make,run,auto,refresh,merge,place,cover,word,GROUPS};

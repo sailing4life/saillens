@@ -11,7 +11,7 @@ async function app(indexedDB=new IDBFactory()){
   w.indexedDB=indexedDB;w.structuredClone=structuredClone;w.TextEncoder=TextEncoder;
   for(const k of ['Float64Array','Uint8Array','Uint32Array','Int8Array','Int16Array','Int32Array'])w[k]=global[k];
   Object.defineProperty(w,'crypto',{value:crypto});
-  w.matchMedia=()=>({matches:false,addEventListener(){}});
+  w.matchMedia=()=>({matches:false,addEventListener(){}});w.scrollTo=()=>{};
   w.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,dGVzdA==';
   w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({measureText:t=>({width:String(t).length*7})},{get:(x,k)=>x[k]||(()=>{}),set:(x,k,v)=>(x[k]=v,true)});
  }});
@@ -218,6 +218,35 @@ test('the report is ready on first opening, drafts wait for a check and checked 
   a.run('SL.validateSession(WF.snapshot())');
   // An emptied report stays empty.
   a.run("WF.session.reportItems=[];show('report')");await pause(80);assert.equal(a.run('WF.session.reportItems.length'),0);assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('tables and graphs can be changed in the report and stay changed after a renewal',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("DayReport.run({groups:['day','legs','trim','targets']});show('report')");
+  const sec=k=>a.$('[data-item="'+a.run("WF.session.reportItems.findIndex(i=>i.day==='"+k+"')")+'"]'),tool=(k,name,n=0)=>[...sec(k).querySelectorAll('.report-block-tools button')].filter(b=>b.textContent===name)[n].click();
+  const heads=()=>[...sec('legs').querySelector('table').querySelectorAll('th')].map(x=>x.textContent),rows=()=>sec('legs').querySelector('table').querySelectorAll('tbody tr').length,before=heads(),count=rows();
+  tool('legs','Tabel aanpassen');const box=t=>[...a.w.document.querySelectorAll('.desk-dialog label')].find(l=>l.textContent.trim()===t).querySelector('input');
+  box('TWD').click();a.$('.desk-dialog .report-rows input').click();a.$('#report-always').click();a.$('#report-apply').click();
+  assert.deepEqual(heads(),before.filter(x=>x!=='TWD'));assert.equal(rows(),count-1);assert.ok(a.run("WF.session.reportItems.find(i=>i.day==='legs').blocks[0].rows[0].includes('TWD')"),'nothing is thrown away');
+  // A graph gets another axis, colour and wind range; the recipe is stored with the picture.
+  const graph=()=>JSON.parse(a.run("JSON.stringify(WF.session.reportItems.find(i=>i.day==='trim-upwind').blocks.find(b=>b.chart).chart)")),old=graph();
+  tool('trim-upwind','Grafiek aanpassen');a.fill('#chart-y','absTWA');a.fill('#chart-color','Sails');a.fill('#chart-from','5');a.$('#report-always').click();a.$('#report-apply').click();await pause(150);
+  assert.equal(a.$('.desk-dialog'),null);assert.equal(graph().key,old.key);assert.equal(graph().spec.y,'absTWA');assert.equal(graph().spec.from,'5');assert.equal(a.run('A.D.phases.length'),a.run('WF.session.phaseBuild.ranges.length'));
+  // No data for the choice: say so and leave the graph as it was.
+  tool('trim-upwind','Grafiek aanpassen');a.fill('#chart-from','60');a.$('#report-apply').click();await pause(150);assert.match(a.$('.desk-dialog [role=alert]').textContent,/Te weinig/);a.$('.desk-dialog').remove();assert.equal(graph().spec.from,'5');
+  const images=()=>sec('targets-upwind').querySelectorAll('img').length,n=images();tool('targets-upwind','Verberg');assert.equal(images(),n-1);
+  // Own table, filled by hand and by paste, exported without edit attributes.
+  a.$('#report-own-table').click();await a.click('Weersverwachting');const own=a.$('.own-table');own.querySelector('tbody td').textContent='12:00';own.querySelector('tbody td').dispatchEvent(new a.w.Event('input',{bubbles:true}));
+  const paste=new a.w.Event('paste',{bubbles:true,cancelable:true});paste.clipboardData={getData:()=> '210\t12\n215\t14'};a.$('.own-table tbody tr td:nth-child(2)').dispatchEvent(paste);
+  assert.equal(a.run("JSON.stringify(WF.session.reportItems.find(i=>i.own).blocks[0].rows.slice(1,3))"),'[["12:00","210","12","",""],["","215","14","",""]]');
+  const place=a.run('WF.session.reportItems.findIndex(i=>i.own)');
+  a.run("DayReport.run({});show('report')");
+  assert.deepEqual(heads(),before.filter(x=>x!=='TWD'));assert.equal(graph().spec.y,'absTWA');assert.equal(images(),n-1);assert.equal(a.run('WF.session.reportItems.findIndex(i=>i.own)'),place);
+  a.run("WF.session.reportItems.forEach(i=>i.blocks.forEach(b=>{if(b.type==='image')b.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';}))");
+  assert.ok(a.run('DayReport.word().length')>1000);a.run('SL.validateSession(WF.snapshot())');
+  // The next report of this boat starts with the same columns and axes, but not with the wind filter.
+  a.run("WF.session.reportItems=[];DayReport.run({});show('report')");assert.deepEqual(heads(),before.filter(x=>x!=='TWD'));assert.equal(rows(),count);assert.equal(graph().spec.y,'absTWA');assert.equal(graph().spec.from,'');
+  assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
 test('a day without phases is not added to the season',async()=>{

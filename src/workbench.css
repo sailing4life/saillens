@@ -185,6 +185,7 @@
 
 /* Report: the text someone still has to check stands out, the tools per section do not. */
 .report-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:4;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:7px 12px;max-width:1150px;width:100%;margin-inline:auto}
+#t-report:has(.report-check)>.bar:first-child{position:static}
 .report-check span{flex:1;min-width:200px}
 .report-stale{width:100%;margin-inline:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1150px}.report-stale span{flex:1}
 .report-cover p{margin:4px 0 0}
@@ -199,5 +200,13 @@
 .report-note-actions{display:flex;align-items:center;gap:8px;margin-top:6px}
 .draft-tag{font-size:12px;color:var(--muted);margin-right:auto}.draft-tag.open{color:#b45309;font-weight:600}
 .report-tools summary{font-size:12px;color:var(--muted);cursor:pointer;width:max-content}
-@media screen{.studio-report-item .report-note{display:none}}
+.report-block{position:relative}
+.report-block-tools{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:3px}
+.report-block-tools button{min-height:26px;font-size:12px;padding:2px 9px;color:var(--muted);background:none}
+.report-block-tools button:is(:hover,:focus-visible){color:var(--ink)}
+.report-hidden{display:flex;align-items:center;gap:10px}.report-hidden p{margin:0}
+.report-rows{max-height:34vh;overflow:auto}.report-always{display:flex;align-items:center;gap:8px;margin:10px 0}
+.own-table{width:100%}.own-table [contenteditable]{min-width:70px;height:28px;border:1px solid var(--line);cursor:text;text-align:left;text-transform:none}
+.own-title{font-size:16px;font-weight:600;max-width:420px}
+@media screen{.studio-report-item .report-note,.studio-report-item h3.print-only{display:none}}
 @media print{.studio-report-item .report-note:not([hidden]){display:block}.report-chapter{break-before:page}.report-cover{margin-bottom:20px}.studio-report-item h3{break-after:avoid}.studio-report-item{break-inside:auto}.report-image{break-inside:avoid}}
