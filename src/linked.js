@@ -3,7 +3,16 @@
 const Link=(()=>{
  const LIMIT=400,store=(k,v)=>{try{if(v===undefined)return localStorage.getItem('saillens-'+k);localStorage.setItem('saillens-'+k,v);}catch(e){return null;}};
  const state={picked:new Set(),hover:null,sort:'t',dir:1,only:false,owner:null};
- let root,list=[],charts=[],byKey=new Map(),opts={},body,rowOf=new Map();
+ let root,list=[],charts=[],opts={},body,rowOf=new Map(),peer=null;
+ /* Two charts side by side: one set is active, the other keeps its marks. Hands over the set that was active. */
+ function beside(next){
+  const mine=root&&charts.some(x=>x.cv.isConnected)?{root,list,charts,opts,body,rowOf}:null;
+  if(next===false){peer=null;return null;}
+  if(next){const box=root?.parentElement;({root,list,charts,opts,body,rowOf}=next);if(box&&mine&&root!==mine.root){mine.root.replaceWith(root);}size();drawDock();}
+  peer=mine;paint();return mine;
+ }
+ /* In a split screen the table is as high as a share of the whole, in pixels. */
+ function size(){const box=root?.parentElement;if(box?.classList.contains('split'))root.style.height=open()?Math.round(share()*box.clientHeight)+'px':'';}
  const key=p=>(p.sessionId||'')+'|'+p.t+'|'+p.tack;
  const open=()=>store('dock')!=='closed',share=()=>Math.min(.7,Math.max(.12,+store('dock-size')||.3));
  const chosen=()=>list.filter(p=>state.picked.has(key(p)));
@@ -24,7 +33,7 @@ const Link=(()=>{
  }
  const avg=(ps,c)=>SL.mean(ps.map(c.get).filter(fin)),digits=c=>/^(BSP|VMG|ΔBSP|ΔVMG)$/.test(c.id)?2:1;
  function paint(){
-  const many=state.picked.size>15;for(const {cv,over} of charts){
+  const many=state.picked.size>15;for(const {cv,over} of [...charts,...(peer?.charts||[])]){
    const W=cv.clientWidth||cv.width,H=parseFloat(cv.style.height)||cv.height,d=window.devicePixelRatio||1;over.width=W*d;over.height=H*d;over.style.height=H+'px';
    const c=over.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H);
    for(const [x,y,,p] of cv._hits||[]){
@@ -90,11 +99,11 @@ const Link=(()=>{
   root=h('section',{class:'dock noprint'+(open()?'':' closed'),'aria-label':'Fasetabel',style:open()?'height:'+Math.round(share()*100)+'%':''},grip,h('div',{class:'dock-bar'},h('button',{type:'button',class:'dock-toggle','aria-expanded':String(open()),'aria-label':open()?'Fasetabel inklappen':'Fasetabel uitklappen',onclick:()=>{store('dock',open()?'closed':'open');show(A.tab);}},h('b',{class:'dock-count'})),h('div',{class:'dock-actions'})),body);
   const set=v=>{store('dock-size',String(Math.min(.7,Math.max(.12,v))));show(A.tab);};
   grip.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();set(share()+(e.key==='ArrowUp'?.05:-.05));$('.dock-grip')?.focus();}};
-  grip.onpointerdown=e=>{if(!open())return;grip.setPointerCapture?.(e.pointerId);const box=c.getBoundingClientRect(),own=root;let v=share();grip.onpointermove=m=>{v=Math.min(.7,Math.max(.12,(box.bottom-m.clientY)/box.height));own.style.height=v*100+'%';};grip.onpointerup=()=>{grip.onpointermove=grip.onpointerup=null;set(v);};};
+  grip.onpointerdown=e=>{if(!open())return;grip.setPointerCapture?.(e.pointerId);const box=root.parentElement.getBoundingClientRect(),own=root;let v=share();grip.onpointermove=m=>{v=Math.min(.7,Math.max(.12,(box.bottom-m.clientY)/box.height));own.style.height=Math.round(v*box.height)+'px';};grip.onpointerup=()=>{grip.onpointermove=grip.onpointerup=null;set(v);};};
   c.append(root);drawDock();paint();
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.picked.size&&root?.isConnected&&!document.querySelector('dialog[open]')&&!e.target.matches?.('input,select,textarea'))select([]);});
  /* A chart that redraws itself outside a full render (hiding a curve) keeps its marks and its table. */
  function refresh(cv){if(!charts.some(x=>x.cv===cv)||!cv.isConnected)return;list=[...new Map(charts.flatMap(x=>x.cv._phases).map(p=>[key(p),p])).values()];drawDock();paint();}
- return {mount,refresh,select,chosen,lab,height,key,state,get phases(){return list;}};
+ return {beside,size,mount,refresh,select,chosen,lab,height,key,state,get phases(){return list;}};
 })();

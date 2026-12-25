@@ -18,6 +18,9 @@ The menu on the left holds **Sessies**, **Seizoen** and **Boten**, and below the
 - One row of filters holds for all charts: period, race (or races only), leg, sail, mode, tack and wind strength. **Filters wissen** clears them together.
 - Chart settings sit to the right of the chart. The phases behind it are in the table below, with the averages. Drag its top edge to resize it, or fold it.
 - Drag a box in a chart, or click points and table rows, to select phases. The selection is marked in every chart and stays when you open another view. The table then adds the average of the selection and its difference with the rest. **Buiten analyse houden** leaves the selected phases out of the analysis; **herstellen** puts them back. Double-click a phase to see it in Replay.
+- Every chart you open is a tab with its own settings, under the top bar. **+** (or Ctrl/⌘-click in the menu) opens another tab of the same kind, copies the open one or brings back a closed one. Double-click a tab to name it, drag it to move it. Tabs are kept per session, and a day without tabs of its own starts with those of the day you came from.
+- **Naast elkaar** puts two tabs next to each other, or drag a tab onto the right half of the chart. A selection of phases shows in both. The filter row and the table belong to the chart you last clicked.
+- Filters hold for all tabs. Click **Alle tabs** in the filter row to give one tab its own filter, for example J1 in one chart and J2 in the chart beside it.
 - **Vergelijken** groups phases by sail, tack, leg, race, mode, wind band or, over a season, day, with an optional second split. It shows the mean with its 90% margin and a table with the columns you choose. Neighbouring phases resemble each other, so the real uncertainty is larger than the margin.
 - **Voeg toe aan rapport** sends the chart to the report and lets you type the conclusion next to it straight away.
 

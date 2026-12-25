@@ -298,15 +298,15 @@ R.report = () => withScope('day', () => {
 /* ---------------- boot ---------------- */
 async function boot() {
   initTips();
-  DeskUI.init();
+  DeskUI.init(); Sheets.init();
   for (const [,items] of TABS) for (const [id] of items) $('#panes').append(h('div',{id:'t-'+id,class:'tabpane',hidden:''}));
   document.querySelectorAll('#scope button').forEach(b => b.addEventListener('click', () => { A.scope = b.dataset.scope; show(A.tab); }));
   const themes = ['auto', 'light', 'dark']; let th = 'light'; try { th = localStorage.getItem('saillens-theme') || 'light'; } catch (e) { /* storage unavailable */ }
   const setTheme = () => { if (th === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', th); DeskUI.theme(th); };
   setTheme(); $('#theme').addEventListener('click', () => { th = themes[(themes.indexOf(th) + 1) % 3]; try { localStorage.setItem('saillens-theme', th); } catch (e) { /* ignore */ } setTheme(); show(A.tab); });
-  window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
+  window.addEventListener('dragover', e => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); document.body.classList.add('drop'); });
   window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-  window.addEventListener('drop', async e => { e.preventDefault(); document.body.classList.remove('drop'); await WF.importFiles([...e.dataTransfer.files]); });
+  window.addEventListener('drop', async e => { e.preventDefault(); document.body.classList.remove('drop'); if (!e.dataTransfer.files.length) return; await WF.importFiles([...e.dataTransfer.files]); });
   window.addEventListener('beforeunload', e => { if (WF.dirty || A.sDirty) { e.preventDefault(); e.returnValue = ''; } });
   // The replay, preview and time panels resize their own canvases in place.
   const work=$('.work'),selfSizing=new Set(['home','setup','boat','report','events','review','pairreview','replay','analysis']);

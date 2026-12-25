@@ -143,7 +143,10 @@
  .workstation .analysis-strip .field>span{font-size:12px;font-weight:450;color:var(--muted)}
  .workstation .analysis-strip .field:has(.in-use) span{color:var(--ink)}
  .workstation .analysis-strip :is(select,input:not([type=checkbox])){min-height:26px;max-width:128px;padding-block:2px}
- .workstation .analysis-strip .tws-range input{width:50px;padding-inline:6px}
+ .workstation .analysis-strip:not(.season-strip){column-gap:8px}
+ .workstation .analysis-strip:not(.season-strip) select{max-width:98px}
+ #analysis-race,#analysis-sail,#analysis-mode{width:98px}
+ .workstation .analysis-strip .tws-range input{width:48px;padding-inline:6px;padding-inline:6px}
  .workstation .analysis-strip .tws-range{display:flex}
  .workstation .season-strip :is(select,input:not([type=checkbox])){max-width:98px}
  .workstation .analysis-strip button{min-height:26px;white-space:nowrap}
@@ -408,3 +411,59 @@
  .workstation .analysis-strip select{max-width:88px}
 }
 .workstation .studio-report{background:var(--surface);color:var(--ink)}
+@media screen{
+ /* Tabs of the session */
+ #sheets{flex:none;display:flex;align-items:stretch;height:31px;padding:0 8px 0 6px;background:var(--bg);border-bottom:1px solid var(--line);min-width:0}
+ #sheets[hidden]{display:none}
+ .sheet-list{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none}
+ .sheet{display:flex;align-items:center;flex:0 1 auto;min-width:112px;max-width:230px;border-right:1px solid var(--line);color:var(--ink2);position:relative}
+ .sheet.on{background:var(--surface);color:var(--ink);flex-shrink:0;box-shadow:inset 0 2px 0 var(--ink);margin-bottom:-1px}
+ .sheet.paired{background:var(--surface)}
+ .sheet.paired.first{border-right-style:dashed}
+ .workstation #sheets button{border:0;background:none;min-height:0;font-size:12.5px;color:inherit}
+ .workstation #sheets .sheet-open{display:flex;align-items:center;gap:6px;min-width:0;flex:1;height:100%;padding:0 4px 0 10px;font-weight:450}
+ .workstation #sheets .sheet.on .sheet-open{font-weight:600}
+ .sheet-open svg{flex:none;width:13px;height:13px;opacity:.7}
+ .sheet-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .workstation #sheets .sheet-close{flex:none;width:20px;height:20px;margin-right:4px;padding:0;border-radius:3px;color:var(--muted);font-size:14px;line-height:1;opacity:0}
+ .sheet:is(:hover,.on,:focus-within) .sheet-close{opacity:1!important}
+ .workstation #sheets .sheet-close:hover{background:var(--select);color:var(--ink)}
+ .workstation .sheet-name{width:170px;min-height:22px;margin:0 6px;padding:1px 6px}
+ .workstation #sheets-add{flex:none;width:30px;font-size:17px!important;padding:0}
+ #sheets .sp{flex:1}
+ .workstation #sheets-split{flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;align-self:center;height:24px;border-radius:4px}
+ .workstation #sheets-split[hidden]{display:none}
+ .workstation #sheets-split:disabled{opacity:.45}
+ .workstation #sheets button:is(#sheets-add,#sheets-split):enabled:hover{background:var(--select);color:var(--ink)}
+ .workstation #sheets-split[aria-pressed=true]{background:var(--select);color:var(--ink)}
+ .sheet-menu{position:fixed;z-index:60;min-width:210px;max-width:340px;max-height:calc(100vh - 90px);overflow:auto;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 28px #0003}
+ .sheet-menu b{display:block;padding:7px 9px 3px;font-size:11.5px;font-weight:500;color:var(--muted)}
+ .workstation .sheet-menu button{display:flex;align-items:center;gap:8px;width:100%;min-height:27px;padding:0 9px;border:0;background:none;text-align:left;font-size:12.5px}
+ .workstation .sheet-menu button:is(:hover,:focus-visible){background:var(--select);outline:0}
+ .sheet-menu svg{width:13px;height:13px;flex:none;opacity:.7}
+ .sheet-menu span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+ /* Two charts side by side: shared filters above, shared phase table below */
+ .workstation main>#panes.split{display:grid;grid-template-rows:auto minmax(0,1fr) auto;flex:1 1 0!important;min-height:0}
+ .split-top,.workstation #panes.split>.dock{grid-column:1/-1}
+ .split-top{grid-row:1;min-width:0}
+ .workstation #panes.split>.tabpane:not([hidden]){grid-row:2;height:auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin;border-top:2px solid transparent}
+ .workstation #panes.split>.tabpane.lab-pane:not([hidden]){overflow:hidden}
+ .workstation #panes.split>.tabpane:not([hidden],.beside){border-top-color:var(--ink)}
+ .workstation #panes.split>.dock{grid-row:3}
+ .split-grip{grid-column:2;grid-row:2;cursor:col-resize;background:var(--bg);border-inline:1px solid var(--line);touch-action:none}
+ .split-grip:is(:hover,:focus-visible){background:var(--muted);outline:0}
+ .workstation .split .lab{grid-template-columns:minmax(0,1fr);position:relative}
+ .workstation .split>.side-shown .lab-side{position:absolute;top:34px;right:10px;width:228px;max-height:calc(100% - 44px);overflow:auto;z-index:4;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 28px #0003}
+ .workstation .split>.tabpane:not(.side-shown) .lab-side{display:none}
+ .workstation .split .polgrid{display:block}
+ .workstation .split .polgrid>.lab{display:grid}
+ .workstation .split .lab>.report-add{right:104px}
+ .workstation .split .polgrid>.lab>.report-add{margin-right:104px}
+ .workstation .split .lab>.side-toggle{position:absolute;top:7px;right:12px;min-height:22px;padding:0 7px;font-size:12px;z-index:2}
+ .workstation .split .side-toggle[aria-pressed=true]{background:var(--select)}
+ .workstation .split .cols{grid-template-columns:minmax(0,1fr)}
+ #panes{position:relative}
+ #panes.drop-right::after{content:'Hier naast elkaar';position:absolute;inset:0 0 0 50%;display:grid;place-items:center;background:color-mix(in srgb,var(--surface) 82%,var(--ink));border:2px solid var(--ink);opacity:.86;font-weight:600;z-index:20;pointer-events:none}
+}
+@media screen and (max-width:850px){.workstation .sheet-list{flex:1}#sheets .sp{display:none}}

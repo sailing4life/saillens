@@ -48,7 +48,7 @@ const WF = (() => {
   // should not advance a shared revision and conflict with an edit elsewhere.
   const deviceView = ['tab','ui','cur','view','stage','viewport','viewportPairKey','deskMap',
     'deskEvent','deskList','mapNumbers','mapTiles','mapPhases','rawTrack','playSpeed','pairTraceMode',
-    'activePairKey','reviewPage','plotVariable','replayPanel','replayChannels','replayOrder','replayType','replayRace','xyReplay','replayLayout','compareChannel'];
+    'activePairKey','reviewPage','plotVariable','distVariable','distBasis','dayChannels','replayPanel','replayChannels','replayOrder','replayType','replayRace','xyReplay','replayLayout','compareChannel'];
   function contentKey(s, b) {
     const {raw, sources, analysisVersions, updated, staleReviews, phaseDraft, ...data} = s;
     for (const key of deviceView) delete data[key];
@@ -76,7 +76,8 @@ const WF = (() => {
     const s = { ...session, raw: A.raw, events: A.events, polar: A.polar ? { rows: A.polar.rows, src: A.polar.src } : null, chart: A.chart,
       cfg: A.cfg, calib: A.calib || SL.CAL0, files: A.files, cur: A.cur, view: A.view,
       tab: ['home', 'boat', 'season'].includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
-      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, pvst: A.pvst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
+      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, pvst: A.pvst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey, sheets: Sheets.dump() }, updated: Date.now() };
+    const common=Sheets.common();if(common){s.analysisFilter=common.filter||{};s.selections={...s.selections,analysis:common.range||null};}
     if(s.manoeuvrePairs)s.manoeuvrePairs=Object.fromEntries(Object.entries(s.manoeuvrePairs).filter(([,p])=>
       !pairPreviews.has(p)||pairPreviews.get(p)!==JSON.stringify(p)));
     return clone ? structuredClone(s) : s;
@@ -136,11 +137,13 @@ const WF = (() => {
       }catch{ /* An unreadable signature still requires regeneration. */ }
     }
     const switched = session?.id !== s.id;
+    Sheets.before();
     session = s;
     Object.assign(A, { raw: s.raw, events: s.events, polar: s.polar ? SL.makePolar(s.polar.rows, s.polar.src) : null, chart: s.chart || SL.newChart(), cfg: s.cfg,
       calib: s.calib, files: s.files, cur: s.cur || 0, view: s.view || { z: 1, x: 0, y: 0 }, D: D || null, demo: !!s.demo, scope: 'day', ml: {}, evDirty: false,
       filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, pvst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
     for (const k of ['filt', 'cst', 'xst', 'st', 'fst', 'pvst', 'mnst', 'rst', 'est', 'pol']) if (s.ui?.[k]) A[k] = s.ui[k];
+    Sheets.load(s.ui?.sheets);
     analysisMode = s.ui?.analysisMode || 'Overzicht'; reviewMode = s.ui?.reviewMode || 'Fases'; mobileView = s.ui?.mobileView || 'Beide'; selectedKey = s.ui?.selectedKey || null;
     if (switched) savedContent = contentKey(snapshot(false), boat());
   }

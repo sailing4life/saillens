@@ -19,10 +19,12 @@ function show(tab) {
   if (typeof WF !== 'undefined') tab = WF.resolve(tab);
   if(typeof PrepDesk!=='undefined') PrepDesk.leave();
   document.body.classList.toggle('desk-mode',!!A.D && ['replay','events','review','pairreview'].includes(tab));
+  Sheets.enter(tab); Sheets.reset();
   DeskUI.beforeShow(tab);
   A.tab = tab; A.playing = false; _css = null;
   if ((A.bannerAge = (A.bannerAge || 0) + 1) > 1) banner('');
   document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.id !== 't-' + tab; if (p.hidden) p.textContent = ''; });
+  Sheets.frame();
   const hasS = !!(A.S && A.S.days.length > 0); if ((!hasS || !A.SP.length) && season()) A.scope = 'day';
   $('#title').textContent = TITLE[tab] + (!DAYONLY.has(tab) && !ANY.has(tab) && season() ? ' · seizoen' : '');
   document.querySelectorAll('#scope button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.scope === A.scope); if (b.dataset.scope === 'season') { b.disabled = !hasS; b.textContent = hasS ? `Seizoen · ${A.S.days.length} dagen` : 'Seizoen'; } });
@@ -30,7 +32,9 @@ function show(tab) {
   $('#dirty').hidden = !A.evDirty;
   const ok = ANY.has(tab) || (DAYONLY.has(tab) ? !!A.D : season() ? A.SP.length > 0 : !!A.D);
   if (ok) R[tab](); else pane(tab).append(card(null, h('p', { class: 'muted' }, DAYONLY.has(tab) || !hasS ? 'Laad eerst een logbestand bij Gegevens.' : 'Er is geen dag geladen. Kies rechtsboven Seizoen.')));
+  Sheets.second();
   if (typeof WF !== 'undefined') WF.afterShow();
+  Sheets.settle();
 }
 
 /* ---------------- loading & processing ---------------- */

@@ -84,8 +84,8 @@ const DeskUI=(()=>{
     ['Uitvoer',['report']]];
   const NAME={cal:'Correcties',xy:'XY & correlaties'};
   async function change(id){
-    if(switching||!id||id===WF.session?.id)return;switching=true;const tab=A.tab,home=['home','boat','season'].includes(tab);
-    try{await WF.open(id);if(!home&&A.D&&A.tab==='analysis'&&tab!=='analysis')await STUDIO.openAnalysis(tab);}
+    if(switching||!id||id===WF.session?.id)return;switching=true;const tab=A.tab,sheet=Sheets.active,home=['home','boat','season'].includes(tab);
+    try{await WF.open(id);if(!home&&A.D&&A.tab==='analysis'&&tab!=='analysis'){Sheets.prefer(sheet);await STUDIO.openAnalysis(tab);}}
     catch(e){$('#session-pick').replaceChildren(picker(WF.session));banner(e.message,true);}finally{switching=false;}
   }
   function picker(s){
@@ -97,7 +97,7 @@ const DeskUI=(()=>{
   function chrome(prep,modules,openAnalysis){
     const s=WF.session,tab=A.tab,labels=new Map([...GLOBAL,['report','Rapport'],...prep,...modules]);
     const analytical=new Set(modules.map(([id])=>id)),isGlobal=GLOBAL.some(([id])=>id===tab);
-    const go=id=>()=>analytical.has(id)?openAnalysis(id):show(id);
+    const go=id=>e=>(e?.metaKey||e?.ctrlKey)&&Sheets.MANY.includes(id)&&s?Sheets.add(id):analytical.has(id)?openAnalysis(id):show(id);
     const enabled=id=>GLOBAL.some(([k])=>id===k)||!!s&&(id==='setup'||!!A.D);
     commands=[...GLOBAL,['analysis','Overzicht'],...prep,['report','Rapport'],...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)])
       .concat((A.SP.length?SeasonLab.VIEWS.slice(1):[]).map(([id,label])=>['season','Seizoen · '+label,()=>SeasonLab.open(id)]));
