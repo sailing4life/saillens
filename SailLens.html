@@ -854,176 +854,438 @@ button.windplot-row:hover,button.windplot-row:focus-visible{background:var(--sur
 @media screen{.studio-report-item .report-note,.studio-report-item h3.print-only{display:none}}
 @media print{.studio-report-item .report-note:not([hidden]){display:block}.report-chapter{break-before:page}.report-cover{margin-bottom:20px}.studio-report-item h3{break-after:avoid}.studio-report-item{break-inside:auto}.report-image{break-inside:avoid}}
 
-/* Shell: one dark bar for the whole workspace, one light bar for the open session, one row of views. */
-:root{--r:8px;--shadow:0 1px 2px #0f27400d}
-:root[data-theme=light]{--bg:#f4f6f8;--line:#dbe2e9;--grid:#e7edf2;--surface2:#f7f9fb}
+/* The look of the whole application. A white sheet with hairlines: colour belongs to the data, black marks what is active.
+   Canvas colours are read from the root and must be six-digit hex. */
+/* The light values also hold on paper and for the report on the screen, whatever the theme. */
+:root,:root[data-theme],:root:not([data-theme]),.workstation .studio-report{
+ color-scheme:light; --bg:#f3f3f3;--surface:#ffffff;--surface2:#f7f7f7;--water:#fafafa;--ink:#18181a;--ink2:#46464b;--muted:#6b6b72;
+ --line:#dcdcde;--grid:#ebebed;--accent:#18181a;--accent-ink:#ffffff;--select:#ebebec;--hl:#f0f0f1;
+ --port:#d92d20;--stbd:#0a7d5f;--s1:#2f6fd0;--s2:#c9580c;--s3:#0d8a72;--s4:#94690a;--s5:#b8417e;--s6:#5b6b1f;--s7:#6a4fc4;--s8:#7a4a2a;
+ --seq0:#84b9f3;--seq1:#0e3d7e;--div-lo:#c9580c;--div-mid:#c4c4c8;--div-hi:#2f6fd0;--good:#0d7a4f;--warn:#96610a;--bad:#c42b1f;
+ --font:Inter,"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",sans-serif;--disp:var(--font);--r:4px;--shadow:none;--side-w:184px;--draft:#96610a
+}
+@media screen{:root[data-theme=dark]{
+ color-scheme:dark; --bg:#111112;--surface:#1b1b1c;--surface2:#232325;--water:#171718;--ink:#ededee;--ink2:#bdbdc2;--muted:#96969d;
+ --line:#38383b;--grid:#29292b;--accent:#ededee;--accent-ink:#18181a;--select:#323235;--hl:#2b2b2d;
+ --port:#f0655a;--stbd:#1fa37c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#93a83a;--s7:#9887ef;--s8:#b98560;
+ --seq0:#1757ac;--seq1:#b6d5f8;--div-lo:#d95926;--div-mid:#6a6a70;--div-hi:#3987e5;--good:#3fb57f;--warn:#d9a13a;--bad:#ef6b5f;--draft:#d9a13a
+}}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme]){
+ color-scheme:dark; --bg:#111112;--surface:#1b1b1c;--surface2:#232325;--water:#171718;--ink:#ededee;--ink2:#bdbdc2;--muted:#96969d;
+ --line:#38383b;--grid:#29292b;--accent:#ededee;--accent-ink:#18181a;--select:#323235;--hl:#2b2b2d;
+ --port:#f0655a;--stbd:#1fa37c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#93a83a;--s7:#9887ef;--s8:#b98560;
+ --seq0:#1757ac;--seq1:#b6d5f8;--div-lo:#d95926;--div-mid:#6a6a70;--div-hi:#3987e5;--good:#3fb57f;--warn:#d9a13a;--bad:#ef6b5f;--draft:#d9a13a
+}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
 @media screen{
- body.workstation{display:block;height:100dvh;overflow:hidden;font-size:13.5px}
- .workstation .work{height:100dvh;display:flex;flex-direction:column}
- .workstation .topbar{position:static;flex:none;display:flex;align-items:center;gap:8px;height:52px;padding:0 16px;background:var(--head);color:#fff;border:0;flex-wrap:nowrap}
- .topbar .brand{display:flex;align-items:center;gap:9px;margin:0 18px 0 0;padding:0}
- .topbar .brand svg{width:25px;height:25px}
- .topbar .brand b{font-size:18px;letter-spacing:-.04em;font-weight:700}
- .topbar .brand b span{color:#69deea}
+ /* Frame */
+ body.workstation{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);height:100dvh;overflow:hidden;font-size:12.5px;line-height:1.45;background:var(--surface);-webkit-font-smoothing:antialiased}
+ .workstation .work{height:100dvh;display:flex;flex-direction:column;min-width:0}
+ #side{position:static;display:flex;flex-direction:column;gap:0;height:100dvh;overflow-y:auto;padding:0 8px 8px;background:var(--bg);color:var(--ink2);border-right:1px solid var(--line);scrollbar-width:none}
+ #side .brand{display:flex;align-items:center;justify-content:space-between;height:40px;flex:none;padding:0 0 0 8px;margin:0 0 4px}
+ #side .brand b{font:650 14px/1 var(--font);letter-spacing:-.02em;color:var(--ink)}
+ #side .sp{flex:1}
+ .workstation #side button{display:flex;align-items:center;gap:8px;width:100%;min-height:26px;padding:0 8px;border:0;border-radius:4px;background:none;color:var(--ink2);font-size:12.5px;font-weight:450;text-align:left;white-space:nowrap}
+ .workstation #side .brand button{width:26px;padding:5px}
+ #side button span{overflow:hidden;text-overflow:ellipsis}
+ .workstation #side button:enabled:hover{background:var(--select);color:var(--ink);filter:none}
+ .workstation #side button[aria-current]{background:var(--select);color:var(--ink);font-weight:600}
+ #side button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+ #side .ui-icon{width:14px;height:14px;opacity:.75}
+ #side small{margin-left:auto;font-size:11px;color:var(--muted);font-weight:500}
+ #wf-flow,#session-nav{flex:none}
+ #session-nav{margin-top:6px;border-top:1px solid var(--line)}
+ #session-nav[hidden]{display:none}
+ #session-nav b{display:block;padding:9px 8px 3px;font-size:11px;font-weight:500;color:var(--muted)}
+ #analysis-tools{display:block;padding:0;border:0;background:none;overflow:visible}
+ #analysis-tools[hidden]{display:none}
+ .workstation #side #analysis-tools button{padding-left:30px;min-height:24px}
+ #side #theme{margin-top:8px;color:var(--muted);flex:none}
+ .side-folded{--side-w:42px!important}
+ body.side-folded{--side-w:42px}
+ .side-folded #side{padding-inline:6px}
+ .side-folded #side :is(.brand b,button span,small,#analysis-tools,#session-nav b){display:none}
+ .side-folded #session-nav>div+div{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+ .side-folded #side .brand{padding:0;justify-content:center}
+ .side-folded #side button{justify-content:center;padding:0}
+ #side-open{display:none!important}
+
+ .workstation .topbar{position:static;flex:none;display:flex;align-items:center;gap:2px;height:40px;padding:0 8px 0 12px;background:var(--surface);color:var(--ink);border:0;border-bottom:1px solid var(--line);flex-wrap:nowrap;backdrop-filter:none}
  .topbar .sp{flex:1}
- .topbar button{display:flex;align-items:center;gap:7px;min-height:34px;padding:0 11px;border:0;border-radius:6px;background:none;color:#c8d6e3;font-size:13px;font-weight:500;white-space:nowrap}
- .workstation .topbar button:enabled:hover{background:#ffffff17;color:#fff;filter:none}
- .topbar button:focus-visible{outline:2px solid #80e4ff;outline-offset:-2px}
- #wf-flow{display:flex;gap:2px;align-items:center;min-width:0}
- #wf-flow button{font-size:14px;padding:0 14px}
- #wf-flow button[aria-current]{background:#ffffff1f;color:#fff;font-weight:600}
- #wf-flow .back-to-session{margin-left:10px;color:#69deea;min-width:0}
- .back-to-session span{overflow:hidden;text-overflow:ellipsis}
- #find-view kbd{font:11px var(--font);color:#8fa8bf}
- #wf-save{order:3;font-size:12px;color:#a9bdce;background:none;border:0;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- #wf-save::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:#50dbae}
- #wf-save.dirty::before{background:#ffb84d}
- #wf-save[data-state=error]{color:#ffb5ab}#wf-save[data-state=error]::before{background:#ff7b6b}
- .topbar .sl-cloud-open{order:4}#theme{order:5}
- body:has(#t-home:not([hidden])) .sl-cloud-open{display:none}
+ #session-bar{display:flex;align-items:center;gap:8px;min-width:0;border:0;background:none;padding:0;min-height:0}
+ #session-bar[hidden]{display:none}
+ .workstation #session-select{border-color:transparent;background-color:transparent;font-size:13px;font-weight:600;color:var(--ink);max-width:260px;padding-left:4px;margin-left:-4px}
+ .workstation #session-select:hover{background-color:var(--surface2)}
+ #session-time{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .session-tools{display:flex;gap:2px;min-width:0}
+ .workstation .topbar button{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;border:0;border-radius:4px;background:none;color:var(--ink2);font-size:12.5px;font-weight:450;white-space:nowrap}
+ .workstation .topbar button[hidden]{display:none}
+ .workstation .topbar button:is(:enabled:hover,[aria-current=page]){background:var(--select);color:var(--ink);filter:none}
+ .topbar small,.topbar kbd{color:var(--muted);font:11px var(--font);max-width:150px;overflow:hidden;text-overflow:ellipsis}
+ #wf-save{order:-1;font-size:12px;color:var(--muted);background:none;border:0;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .topbar :is(#side-open,#session-bar,.sp){order:-2}
+ #wf-save.dirty{color:var(--ink2)}#wf-save[data-state=error]{color:var(--bad);font-weight:600}
 
- #session-bar{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:20px;padding:0 16px;min-height:56px;background:var(--surface);border-bottom:1px solid var(--line)}
- #session-bar[hidden],#analysis-tools[hidden]{display:none}
- .session-id{min-width:0;line-height:1.3}
- .session-id :is(strong,span){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .session-id strong{font-size:15px;font-weight:650;letter-spacing:-.01em}
- .session-id span{font-size:12px;color:var(--muted)}
- #session-nav{display:flex;align-self:stretch;gap:2px}
- #session-nav button{border:0;border-block:3px solid transparent;border-radius:0;background:none;padding:0 17px;font-size:14px;font-weight:550;color:var(--ink2);white-space:nowrap}
- #session-nav button:enabled:hover{color:var(--accent);background:var(--surface2);filter:none}
- #session-nav button[aria-current]{color:var(--accent);border-bottom-color:var(--accent);font-weight:650}
- #session-nav small{margin-left:7px;padding:1px 6px;border-radius:9px;background:var(--select);font-size:11px;font-weight:600}
- .session-tools{display:flex;justify-content:flex-end;gap:6px;min-width:0}
- .session-tools button{display:flex;align-items:center;gap:7px;min-height:32px;border-color:transparent;background:none;color:var(--ink2);white-space:nowrap;min-width:0}
- .session-tools button[hidden]{display:none}
- .session-tools button:hover,.session-tools button[aria-current=page]{background:var(--select);color:var(--accent);border-color:transparent}
- .session-tools small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis}
- #analysis-tools{flex:none;display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;padding:7px 14px;background:var(--surface);border-bottom:1px solid var(--line)}
- #analysis-tools>div{display:flex;gap:2px}
- #analysis-tools>div+div{padding-left:9px;margin-left:3px;border-left:1px solid var(--line)}
- #analysis-tools button{border:0;background:none;border-radius:6px;min-height:30px;padding:0 12px;font-size:13px;font-weight:500;color:var(--ink2);white-space:nowrap}
- #analysis-tools button:enabled:hover{background:var(--surface2);color:var(--accent);filter:none}
- #analysis-tools button[aria-current]{background:var(--select);color:var(--accent);font-weight:600}
+ /* Sheet: no cards on a background, only sections with a line between them. */
+ .workstation main{padding:0;max-width:none;flex:1;min-height:0;overflow:auto;background:var(--surface)}
+ .workstation.desk-mode main{padding:0;overflow:hidden}
+ .workstation main{display:flex;flex-direction:column}
+ .workstation main>*{flex:none}
+ .workstation main>#panes{flex:1 0 auto;display:flex;flex-direction:column}
+ .workstation #panes>.tabpane{flex:1 0 auto}
+ .workstation main:has(#panes>:is(.lab-pane,#t-summary):not([hidden]))>#panes{flex:1 1 0;min-height:0}
+ .workstation #panes>:is(.lab-pane,#t-summary):not([hidden]){flex:1 1 0;min-height:0}
+ .workstation.desk-mode main>#panes,.workstation.desk-mode #panes>.tabpane{flex:1 1 0!important;min-height:0}
+ .workstation .tabpane{gap:0;max-width:none;margin:0;width:100%}
+ .workstation .card{border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:10px 14px 14px;gap:8px;background:var(--surface);position:relative}
+ .workstation .card>h3{font:600 13px/1.35 var(--font);letter-spacing:0;min-height:20px;justify-content:flex-start}
+ .workstation .card .card{border:0;border-top:1px solid var(--line);padding-inline:0}
+ .workstation .card:last-child{border-bottom:0}
+ .workstation .tabpane>:is(.bar,.muted,h2,h4,#season-count){padding:8px 14px;margin:0}
+ .workstation .tabpane>button{margin:10px 14px;align-self:flex-start}
+ .workstation .tabpane>.kpis{border-bottom:1px solid var(--line)}
+ .workstation .tabpane>.cols{gap:0;border-bottom:1px solid var(--line);align-items:stretch}
+ .workstation .tabpane>.cols>*{border-bottom:0;box-shadow:-1px 0 var(--line)}
+ .workstation .tabpane>.wf-notice,.workstation .lab-view>.wf-notice{margin:0;padding:8px 14px;border:0;border-bottom:1px solid var(--line);border-left:3px solid var(--warn);border-radius:0;background:var(--surface2)}
+ .workstation .muted{font-size:12px;color:var(--muted)}
+ .workstation h4{font:600 12px/1.4 var(--font);letter-spacing:0;text-transform:none;color:var(--ink2);margin:8px 0 2px}
+ .workstation :is(button,input,select,textarea){border-radius:var(--r);font-family:var(--font)}
+ .workstation :is(input:not([type=checkbox],[type=radio],[type=range]),select,button){font-size:12.5px;min-height:28px;padding:3px 9px;border-color:var(--line)}
+ .workstation select{padding-right:4px}
+ .workstation button:enabled:hover{border-color:var(--muted);background:var(--surface2);filter:none}
+ .workstation button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:550}
+ .workstation button.primary:enabled:hover{background:var(--ink2);border-color:var(--ink2)}
+ .workstation button.danger{color:var(--bad);border-color:transparent;background:none}
+ .workstation :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--s1);outline-offset:1px}
+ .workstation .tag{color:var(--muted);border-color:var(--line);font-weight:450}
+ #banner,.workstation #banner{margin:0;border:0;border-bottom:1px solid var(--line);border-left:3px solid var(--ink);border-radius:0;background:var(--surface2);padding:7px 12px;font-size:12.5px;color:var(--ink)}
+ #banner.bad,.workstation #banner.bad{border-left-color:var(--bad)}
 
- .workstation main{padding:18px 20px 40px}
- .workstation.desk-mode main{padding:8px}
- .workstation .tabpane{gap:16px;max-width:1560px;margin-inline:auto}
- .workstation.desk-mode .tabpane{max-width:none;margin:0;width:100%}
- .workstation :is(.tabpane,.card)>button{align-self:flex-start}
+ /* Figures and tables */
+ .workstation .kpis{display:flex;flex-wrap:wrap;gap:0;background:none;border:0;border-radius:0}
+ .workstation .kpi{flex:1 1 128px;display:grid;grid-template-columns:auto 1fr;gap:0 7px;align-items:baseline;padding:8px 14px;background:none;border:0;border-radius:0;box-shadow:-1px 0 var(--line)}
+ .workstation .kpi span{grid-column:1/-1;font-size:11.5px;font-weight:450;letter-spacing:0;text-transform:none;color:var(--muted)}
+ .workstation .kpi b{font:600 17px/1.3 var(--font);letter-spacing:-.02em}
+ .workstation .kpi b small{font-size:12px;font-weight:450}
+ .workstation .kpi em{font-size:11.5px;color:var(--muted);min-width:0}
+ .kpi-action{display:flex;align-items:center;padding:0 14px;margin-left:auto}
+ .workstation #t-analysis .kpis{flex-wrap:nowrap}
+ .workstation #t-analysis .kpis>.kpi{flex:1 1 0;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:0}
+ #t-report button:disabled{display:none}
+ .kpi.good b{color:var(--good)}.kpi:is(.low,.warn) b{color:var(--s2)}
+ .workstation .scroll{border:0;border-radius:0}
+ .workstation table.tbl{font-size:12px;border-collapse:separate;border-spacing:0}
+ .workstation .tbl :is(th,td){padding:3px 9px;height:25px;border-bottom:1px solid var(--grid)}
+ .workstation table.tbl th{font-size:11.5px;font-weight:500;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
+ .workstation .tbl.num th:not(:first-child){text-align:right}
+ .workstation .tbl tr:nth-child(even):not([aria-selected=true]):not(:hover){background:none}
+ .workstation .tbl tbody tr:hover{background:var(--surface2)}
+ .workstation .tbl tr.click:hover td{background:var(--surface2)}
+ .workstation .tbl button{min-height:22px;padding:0 7px;font-size:12px}
+ .workstation .tbl button.sort{padding:0;border:0;background:none;font-weight:500;color:inherit;font-size:11.5px}
+ .workstation .tbl button.sort:hover{color:var(--ink)}
+ .workstation .tbl .top{font-weight:650}
+ .workstation .tbl.bins td{height:auto}
+ .workstation :is(details>summary){font-weight:500;min-height:24px}
  .workstation details.card{display:block}
- .workstation details.card[open]>summary{margin-bottom:12px}
- .workstation .card{border-radius:var(--r);padding:18px 20px;box-shadow:var(--shadow)}
- .workstation .card>h3{font-size:16px;font-weight:650}
- .workstation .muted{font-size:13px;color:var(--muted)}
- .workstation :is(button,input,select,textarea){border-radius:6px}
- .workstation :is(input:not([type=checkbox],[type=radio],[type=range]),select,button){font-size:13px;min-height:32px}
- .workstation button.primary{padding-inline:14px}
- .workstation table.tbl{font-size:13px}
- .workstation .tbl :is(th,td){padding:9px 12px}
- .workstation .scroll{border-radius:var(--r)}
- .workstation table.tbl th{font-size:12px;color:var(--muted)}
- .workstation .kpi{padding:14px 18px}
- .workstation .kpi span{font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--muted)}
- .workstation .kpi b{font-size:25px;letter-spacing:-.03em}
- .workstation .kpi em{font-size:12px}
- .workstation .analysis-strip{border-radius:var(--r);padding:8px 14px}
- .workstation details>summary{cursor:pointer}
- .workstation details.card>summary{font-size:15px;font-weight:600;color:var(--ink)}
+ .workstation .insight,.workstation .wf-note{background:var(--surface2);border-left:2px solid var(--ink2);border-radius:0;padding:7px 12px}
+ .legend{font-size:11.5px;gap:4px 14px}
+ .legend i.dot{width:8px;height:8px;border-radius:50%}
+ .workstation .legend button.lg{border-color:transparent;padding:1px 6px;min-height:22px}
+
+ /* Filters: one line, always at the same place */
+ .workstation .analysis-strip{flex:none;order:0;position:sticky;top:0;z-index:5;display:flex;flex-wrap:nowrap;align-items:center;gap:4px 10px;min-height:36px;padding:3px 10px 3px 14px;background:var(--surface);border:0;border-bottom:1px solid var(--line);border-radius:0;overflow-x:auto;scrollbar-width:none}
+ .workstation .analysis-strip .field{gap:5px;font-size:12px;font-weight:450}
+ .workstation .analysis-strip .field>span{font-size:12px;font-weight:450;color:var(--muted)}
+ .workstation .analysis-strip .field:has(.in-use) span{color:var(--ink)}
+ .workstation .analysis-strip :is(select,input:not([type=checkbox])){min-height:26px;max-width:128px;padding-block:2px}
+ .workstation .analysis-strip .tws-range input{width:50px;padding-inline:6px}
+ .workstation .analysis-strip .tws-range{display:flex}
+ .workstation .season-strip :is(select,input:not([type=checkbox])){max-width:98px}
+ .workstation .analysis-strip button{min-height:26px;white-space:nowrap}
+ .workstation .analysis-strip .in-use{color:var(--ink);border-color:var(--ink);background:var(--surface);font-weight:600;box-shadow:inset 0 0 0 .5px var(--ink)}
+ .workstation .analysis-strip button:last-child{border-color:transparent;color:var(--muted)}
+
+ /* A chart screen: chart, settings beside it, phases below */
+ .workstation .tabpane.lab-pane:not([hidden]){display:flex;flex-direction:column;height:100%}
+ .lab-view{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin}
+ .workstation .lab-view>:is(.bar,.muted,#season-count){padding:7px 14px;margin:0}
+ .workstation .lab-view>.cols{gap:0;border-top:1px solid var(--line)}
+ .workstation .lab-view>.cols>*+*{box-shadow:-1px 0 var(--line)}
+ .workstation .lab-view>.kpis{border-bottom:1px solid var(--line)}
+ .workstation .lab{display:grid;grid-template-columns:minmax(0,1fr) 212px;grid-template-rows:auto 1fr;gap:0;padding:0}
+ .workstation .lab>h3{margin:0;padding:8px 14px 4px}
+ .lab-main{grid-row:2;min-width:0;padding:0 8px 8px 14px;display:flex;flex-direction:column;gap:4px}
+ .lab-main>*{min-width:0}
+ .lab-side{all:unset;display:flex;flex-direction:column;grid-column:2;grid-row:1/3;border-left:1px solid var(--line);padding:8px 12px;font-size:12px;box-sizing:border-box}
+ .lab-group{display:flex;flex-direction:column;gap:5px;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--grid)}
+ .lab-side>:last-child{border:0;margin:0;padding:0}
+ .lab-group>b{font-weight:500;color:var(--muted)}
+ .workstation .lab-side .field{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:6px;font-size:12px;font-weight:450;color:var(--ink2);min-height:26px}
+ .workstation .lab-side .field.check{display:flex;flex-direction:row-reverse;justify-content:flex-end}
+ .workstation .lab-side :is(select,input:not([type=checkbox])){width:100%!important;min-height:26px;padding-block:2px}
+ .workstation .lab-side button{min-height:26px}
+ .chips{display:flex;flex-wrap:wrap;gap:3px}
+ .workstation .chips button{padding:0 6px;min-height:22px;font-size:11.5px;color:var(--ink2)}
+ .workstation .bar>.field:not(.check){flex-direction:row;align-items:center;gap:6px;font-weight:450;font-size:12px}
+ .workstation .polgrid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr) 212px;grid-template-rows:auto 1fr;gap:0;min-height:100%}
+ .workstation .polgrid>.lab{display:contents}
+ .workstation .polgrid>.lab>h3{grid-area:1/1}
+ .workstation .polgrid>.lab>.lab-main{grid-area:2/1}
+ .workstation .polgrid>.lab>.lab-side{grid-column:3;grid-row:1/3}
+ .workstation .polgrid>.lab>.report-add{position:static;grid-column:1;grid-row:1;justify-self:end;align-self:start;margin:6px 10px 0}
+ .workstation .polgrid>.card:not(.lab){grid-column:2;grid-row:1/3;border:0;border-left:1px solid var(--line)}
+ .perf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+ .perf-grid>*{min-width:0}
+ .plot{position:relative}
+ .plot canvas.over{position:absolute;left:0;top:0;width:100%;pointer-events:none}
+ canvas.pickable{cursor:crosshair;touch-action:pan-y}
+ .brush{position:absolute;border:1px solid var(--ink);background:color-mix(in srgb,var(--ink) 9%,transparent);pointer-events:none;z-index:2}
+ .pivot-table{overflow-x:auto}
+
+ .dock{position:relative;flex:none;display:flex;flex-direction:column;min-height:0;border-top:1px solid var(--line);background:var(--surface)}
+ .dock-grip{position:absolute;top:-4px;left:0;right:0;height:7px;cursor:row-resize;touch-action:none;z-index:4}
+ .dock-grip:is(:hover,:focus-visible){background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat;outline:none}
+ .dock.closed .dock-grip{display:none}
+ .dock-bar{flex:none;display:flex;align-items:center;gap:10px;min-height:30px;padding:0 10px 0 4px;background:var(--surface2);border-bottom:1px solid var(--line)}
+ .dock.closed .dock-bar{border:0}
+ .workstation .dock-toggle{border:0;background:none;padding:0 10px;min-height:28px;white-space:nowrap}
+ .dock-toggle::before{content:'▾';margin-right:7px;color:var(--muted)}
+ .dock.closed .dock-toggle::before{content:'▴'}
+ .dock-toggle b{font-weight:600}
+ .dock-actions{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+ .workstation .dock-actions .muted{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .workstation .dock-actions button{min-height:24px;font-size:12px;padding:0 8px;white-space:nowrap}
+ .dock-actions>:last-child{margin-left:auto}
+ .dock-body{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+ .dock-body>.muted{padding:8px 14px}
+ .workstation .grid :is(th,td){height:22px;padding:1px 8px;font-size:12px;white-space:nowrap}
+ .workstation .grid thead{position:sticky;top:0;z-index:2;background:var(--surface)}
+ .workstation .grid th{position:static}
+ .grid .n{text-align:right}
+ .grid tbody tr{cursor:default}
+ .workstation .grid tbody tr:is(.hot,:hover){background:var(--surface2)}
+ .workstation .grid tbody tr.on{background:var(--select)}
+ .workstation .grid tr.on td:first-child{box-shadow:inset 3px 0 var(--ink)}
+ .workstation .grid .stat td{color:var(--ink2);font-weight:550;background:var(--surface)}
+ .workstation .grid .stat:last-child td{border-bottom:1px solid var(--line)}
+ .workstation .grid .diff td{color:var(--ink);font-weight:650}
+ .tk{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--port)}
+ .tk.Stbd{border-radius:1px;background:var(--stbd)}
+ #t-summary:not([hidden]){display:flex;flex-direction:column;height:100%}
+ #t-summary .dock{flex:1;height:auto!important;border:0}
+ #t-summary .dock-grip{display:none}
+
+ .workstation .card>.report-add,.leg-overview>.report-add{position:absolute;top:7px;right:10px;bottom:auto;margin:0;min-height:22px;padding:0 6px;font-size:12px;font-weight:450;color:var(--muted);background:none;border:0}
+ .workstation .lab>.report-add{right:222px}
+ .workstation .card>.report-add:hover{color:var(--ink);text-decoration:underline;background:none}
+ .report-add::before{content:''}
+ .note-pop{position:fixed;right:16px;bottom:16px;z-index:40;width:min(400px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--surface);border:1px solid var(--muted);border-radius:6px;box-shadow:0 8px 28px #0003}
+ .note-pop textarea{resize:vertical;width:100%}
+
+ /* Overview: the whole day on one screen */
+ .overview-main{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);gap:0;align-items:stretch;border-bottom:1px solid var(--line)}
+ .overview-main>*{min-width:0;margin:0}
+ .overview-right{border-left:1px solid var(--line);display:flex;flex-direction:column}
+ .workstation .overview-track{display:flex;flex-direction:column;padding:10px 0 0;border:0}
+ .workstation .overview-track>h3{padding-left:14px}
+ .overview-track .track-box{flex:1;min-height:max(420px,calc(100dvh - 168px));position:relative}
+ .overview-track canvas{position:absolute;inset:0;width:100%}
+ .workstation .leg-overview{padding:0!important;gap:0}
+ .workstation .leg-overview>h3{padding:8px 14px 6px}
+ .leg-overview .scroll{border:0;max-height:38vh}
+ .leg-overview .leg-matrix :is(td,th){padding:3px 8px!important}
+ .leg-overview .leg-matrix tr>:first-child{color:var(--ink)}
+ .leg-overview .leg-matrix th:first-child{background:var(--surface)}
+ .leg-overview .leg-matrix .leg-open{color:var(--ink2)}
+ #t-analysis .leg-overview .muted{margin:0;padding:6px 14px 8px}
+ .overview-more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .overview-more>*+*{border-left:1px solid var(--line)!important}
+ .overview-more .card{border-bottom:0}
+ .todo{padding:0!important}
+ .todo>div{display:flex;align-items:center;gap:12px;padding:6px 14px;background:var(--surface2)}
+ .todo span{margin-right:auto}
 
  /* Sessions */
- .page-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
- .page-head h2{margin:0 auto 0 0;font-size:24px;font-weight:680;letter-spacing:-.03em}
- .workstation #t-home{grid-template-columns:minmax(0,1.75fr) minmax(330px,1fr);gap:18px;max-width:1560px}
- #t-home .session-library{gap:16px}
+ .page-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}
+ .page-head h2{margin:0 auto 0 0;font:600 13px/1.4 var(--font);letter-spacing:0}
+ .workstation #t-home:not([hidden]){display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:0;max-width:none;align-items:stretch;min-height:100%}
+ #t-home .session-library{gap:0}
  #t-home .session-list{padding:0;overflow:hidden}
- #t-home .session-list .scroll{border:0;max-height:none;overflow-x:auto}
- #t-home .session-list .tbl :is(th,td){padding:11px 14px}
- #t-home .session-list .tbl tbody tr:not(.month){cursor:pointer;background:none}
- #t-home .session-list .tbl tbody tr:not(.month):hover{background:var(--select)}
+ #t-home .session-list .scroll{max-height:none;overflow-x:auto}
+ #t-home .session-list .tbl :is(th,td){padding:4px 10px;height:28px}
+ #t-home .session-list .tbl :is(th,td):first-child{padding-left:14px}
+ #t-home .session-list .tbl tbody tr:not(.month){cursor:pointer}
  #t-home .session-list .tbl td:last-child{text-align:right}
- .session-list .month td{padding:16px 14px 6px!important;text-align:left!important;font-size:12px;font-weight:650;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--grid)}
- .session-list .open-session{border:0;background:none;padding:0;min-height:0;font-size:14px;font-weight:600;color:var(--ink);text-align:left}
- .session-list tr:hover .open-session{color:var(--accent)}
- .session-list .current-session td:first-child{box-shadow:inset 3px 0 var(--accent)}
- .session-list .where{font-size:12px;color:var(--muted)}
- #t-home .session-preview{border-radius:var(--r);box-shadow:var(--shadow);position:sticky;top:0}
- .workstation .session-preview .preview-canvas{height:clamp(230px,42vh,430px)}
- .start-choices{display:grid;grid-template-columns:1fr 1fr;gap:16px}
- .start-choice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:20px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface2)}
- .start-choice .ui-icon{width:24px;height:24px;color:var(--accent)}
- .start-choice b{font-size:15px}
+ .workstation .session-list .month td{padding:10px 14px 3px!important;text-align:left!important;font-size:11.5px;font-weight:500;color:var(--muted);background:var(--surface)}
+ .workstation .session-list .open-session{border:0;background:none;padding:0;min-height:0;font-size:12.5px;font-weight:550;color:var(--ink);text-align:left}
+ .session-list .where{font-size:11.5px;color:var(--muted)}
+ .session-list .good{color:var(--good);font-weight:600}
+ .session-library .tbl .current-session{background:var(--select);box-shadow:none}
+ .session-list .current-session td:first-child{box-shadow:inset 3px 0 var(--ink)}
+ #t-home .session-preview{border:0;border-left:1px solid var(--line);border-radius:0;position:static}
+ .workstation .session-preview header{padding:8px 14px}
+ .workstation .session-preview h3{font-size:13px;letter-spacing:0}
+ .session-preview small,.desk-read small{text-transform:none!important;letter-spacing:0!important;font-weight:450!important;font-size:11.5px!important}
+ .workstation .session-preview .preview-values{padding:7px 14px;background:none}
+ .preview-values strong{font-size:15px;letter-spacing:-.01em}
+ .workstation .session-preview .preview-canvas{height:clamp(230px,calc(100dvh - 190px),900px)}
+ .home-legs button,.workstation .home-legs button[data-course]{background:var(--select);color:var(--ink);border:0;font-weight:500}
+ .start-choices{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:var(--r)}
+ .start-choice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px}
+ .start-choice+.start-choice{border-left:1px solid var(--line)}
+ .start-choice .ui-icon{width:18px;height:18px;color:var(--ink)}
  .start-choice .wf-drop{padding:0;border:0;background:none;align-items:flex-start;text-align:left;min-height:0}
  .folder-dialog{width:min(940px,94vw)}
  .folder-dialog[open]{display:flex;flex-direction:column;gap:12px}
  .folder-days{overflow:auto;min-height:0}
+ .import-grid{gap:0;border-bottom:1px solid var(--line)}
+ .workstation .desk-dialog{border-radius:8px;border-color:var(--line);box-shadow:0 16px 50px #0004;padding:14px 16px}
 
- /* Overview */
- .overview-main{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.38fr);gap:16px;align-items:stretch}
- .overview-main>*{min-width:0;margin:0}
- .overview-track{display:flex;flex-direction:column}
- .overview-track .track-box{flex:1;min-height:340px;position:relative}
- .overview-track canvas{position:absolute;inset:0;width:100%}
- .overview-main .leg-overview .scroll{max-height:none}
- .kpi.good b{color:var(--s3)}.kpi.low b{color:var(--s2)}
- .session-list .good{color:var(--s3);font-weight:600}
- .todo{display:flex;flex-direction:column;gap:0;padding:0!important}
- .todo>div{display:flex;align-items:center;gap:12px;padding:11px 18px}
- .todo>div+div{border-top:1px solid var(--grid)}
- .todo span{margin-right:auto}
+ /* Replay and the other working screens */
+ .workstation .prep-desk{gap:0}
+ .workstation .prep-desk :is(.desk-spatial,.desk-side,.desk-time){border:0;border-radius:0}
+ .workstation .prep-desk .desk-side{border-left:1px solid var(--line)}
+ .workstation .prep-desk .desk-time{border-top:1px solid var(--line)}
+ .workstation .adjustable .desk-side,.workstation .adjustable .desk-time{border:0}
+ .workstation .replay-divider{background:none;position:relative}
+ .workstation .divider-x{background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}
+ .workstation .divider-y{background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat}
+ .workstation .replay-divider::after{opacity:0}
+ .workstation .divider-x:hover{background-size:3px 100%;background-image:linear-gradient(var(--ink),var(--ink))}
+ .workstation .divider-y:hover{background-size:100% 3px;background-image:linear-gradient(var(--ink),var(--ink))}
+ .workstation .prep-desk :is(button,select){min-height:26px;font-size:12px;padding:2px 7px}
+ #t-replay .desk-read>div:first-child,.desk-read>div:first-child{background:none!important}
+ #t-replay .desk-read>div strong,.desk-read>div strong{font-size:clamp(15px,1.2vw,18px)!important;color:var(--reading,var(--ink))!important;font-family:var(--font)!important}
+ .map-controls{background:none}
+ #t-replay .desk-side>.bar:first-child{background:none;min-height:34px}
+ .workstation #t-replay .desk-side>.bar:first-child button{min-height:34px;font-size:12px;font-weight:450;padding:4px 7px;color:var(--ink2);border-bottom:2px solid transparent}
+ .workstation #t-replay .desk-side>.bar:first-child button[aria-pressed=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink);background:none}
+ .workstation .desk-maptools #replay-track-select[aria-pressed=false]{color:var(--ink2);border-color:var(--line)}
+ .desk-time .desk-replay{background:none}
+ .workstation .calibration-tabs{border:0;border-bottom:1px solid var(--line);border-radius:0}
+ .workstation .calibration-tabs button{padding:7px 14px;border-bottom-width:2px;font-weight:450}
+ .workstation .calibration-tabs button,.workstation .calibration-tabs button:enabled:hover{background:none!important}
+ .workstation .calibration-tabs button[aria-current]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+ .workstation .wf-pagehead{padding:9px 14px;border-bottom:1px solid var(--line)}
+ .workstation .wf-pagehead h1{font-size:13px;margin:0}
+ .workstation .wf-selection{border:0;border-bottom:1px solid var(--line);border-radius:0}
+ .project-files{border:0;border-radius:0}
+ .workstation .prep-desk .day-band button{background:var(--select)}
+ .workstation .prep-desk .day-band button[data-mode="Downwind"]{background:color-mix(in srgb,var(--muted) 26%,var(--surface))}
+
+ /* Report: contents beside the paper */
+ #t-report>.bar:first-child{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:4px 14px;gap:6px}
+ #t-report>.bar:first-child .field{flex-direction:row;align-items:center;gap:8px;font-weight:450}
+ #t-report>.bar:first-child .field input{flex:1}
+ .report-check,.report-stale{max-width:none!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;padding:5px 14px!important;margin:0!important;font-size:12.5px}
+ .report-check{top:37px!important}
+ #t-report:has(.report-check)>.bar:first-child{position:sticky!important}
+ .report-desk{display:grid;grid-template-columns:228px minmax(0,1fr);background:var(--bg);align-items:start}
+ .report-outline{position:sticky;top:76px;max-height:calc(100dvh - 120px);overflow-y:auto;padding:10px 8px;display:flex;flex-direction:column;scrollbar-width:thin}
+ .report-outline b{font-size:11.5px;font-weight:500;color:var(--muted);padding:9px 8px 3px}
+ .workstation .report-outline button{display:flex;align-items:center;gap:8px;border:0;background:none;text-align:left;min-height:25px;padding:2px 8px;color:var(--ink2);line-height:1.3}
+ .report-outline button::before{content:'';flex:none;width:7px;height:7px;border-radius:50%;border:1.5px solid var(--line)}
+ .report-outline button[data-state=draft]::before{border-color:var(--draft)}
+ .report-outline button[data-state=done]::before{background:var(--good);border-color:var(--good)}
+ .workstation .report-outline button:is(:hover,[aria-current]){background:var(--select);color:var(--ink)}
+ #t-report .studio-report{max-width:960px;width:calc(100% - 32px);margin:16px auto;padding:28px 34px;border:1px solid var(--line);border-radius:2px;background:var(--surface);box-shadow:none}
+ .studio-report-item{scroll-margin-top:86px}
+ .is-draft .report-note-edit{border-left-color:var(--draft)}
+ .draft-tag.open,.draft-mark{color:var(--draft)}
 }
-@media screen and (max-width:1180px){
- #wf-save{width:9px;min-width:9px;padding:0;color:transparent!important}
- #find-view :is(span,kbd){display:none}
- #session-bar{gap:12px}
- #session-nav button{padding:0 11px}
- .session-tools small,.session-tools #polar-control span{display:none}
+@media screen and (max-width:1240px){
+ .topbar #polar-control small,#find-view kbd{display:none}
+ .overview-more{grid-template-columns:minmax(0,1fr)}
+ .overview-more>*+*{border-left:0!important;border-top:1px solid var(--line)!important}
+}
+@media screen and (max-width:1050px){
  .overview-main{grid-template-columns:minmax(0,1fr)}
- .workstation #t-home{grid-template-columns:minmax(0,1fr)}
- #t-home .session-preview{position:static;order:1}
+ .overview-right{border-left:0;border-top:1px solid var(--line)}
+ .overview-track .track-box{min-height:340px}
+ .workstation #t-home:not([hidden]){grid-template-columns:minmax(0,1fr)}
+ #t-home .session-preview{order:1;border-left:0;border-top:1px solid var(--line)}
+ .report-desk{grid-template-columns:minmax(0,1fr)}.report-outline{display:none}
+ .topbar .sl-cloud-open,#session-time{display:none!important}
 }
 @media screen and (max-width:850px){
- .workstation .topbar{height:48px;padding:0 8px;gap:2px}
- .topbar .brand{margin-right:4px}.topbar .brand b{display:none}
- #wf-flow button{padding:0 10px}
- .topbar .sl-cloud-open{display:none}
- #wf-flow .back-to-session{margin-left:0}.back-to-session span{display:none}
- #session-bar{grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:6px 10px 0}
- #session-nav{grid-column:1/-1;grid-row:2;overflow-x:auto;scrollbar-width:none;height:42px}
- #session-nav button{flex:1 0 auto;padding:0 7px;font-size:13px}
+ body.workstation{grid-template-columns:minmax(0,1fr)}
+ #side{position:fixed;inset:0 auto 0 0;width:230px;z-index:50;transform:translateX(-101%);visibility:hidden}
+ .side-open #side{transform:none;visibility:visible;box-shadow:0 0 40px #0005}
+ .side-folded #side :is(.brand b,button span,small){display:inline}
+ .side-folded #side #session-nav b{display:block}
+ .side-folded #side button{justify-content:flex-start;padding:0 8px}
+ #side-fold{display:none!important}
+ .workstation #side button{min-height:36px}
+ #side-open{display:flex!important}
+ .workstation .topbar{padding:0 6px}
+ #find-view span,#polar-control{display:none!important}
+ .workstation #session-select{max-width:42vw}
+ .workstation main>#panes,.workstation #panes>.tabpane:not([hidden]),.workstation main:has(#panes>:is(.lab-pane,#t-summary):not([hidden]))>#panes{flex:none!important;height:auto}
+ .workstation.desk-mode main>#panes,.workstation.desk-mode #panes>.tabpane:not([hidden]){flex:1 1 0!important;min-height:0}
+ .lab-view{overflow:visible}
+ .workstation .lab{grid-template-columns:minmax(0,1fr)}
+ .workstation .lab>*{grid-column:1;grid-row:auto}
+ .lab-side{border-left:0;border-top:1px solid var(--line);order:4}
+ .workstation #t-analysis .kpis{flex-wrap:wrap}
+ .workstation #t-analysis .kpis>.kpi{flex:1 1 30%}
+ .kpi-action{margin:0;padding:8px 14px}
+ .topbar #wf-save{display:none}
+ .workstation .lab>.report-add{position:static;order:3;justify-self:start}
+ .workstation .polgrid{display:block}
+ .perf-grid{grid-template-columns:minmax(0,1fr)}
+ .dock{height:60vh!important}.dock.closed{height:auto!important}
+ .workstation .analysis-strip{display:flex;flex-wrap:nowrap}
+ .workstation .analysis-strip>*{flex:none}
+ .workstation .analysis-strip .field select{max-width:120px}
  .session-list .tbl :is(th,td):is(:nth-child(2),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8):not(:last-child)){display:none}
  #t-home .session-list .tbl tr.month td{display:table-cell}
- #t-home .session-list .tbl tbody td:nth-child(3){white-space:nowrap}
- #t-home .session-list .tbl :is(th,td){padding:11px 8px}
- .session-tools span{display:none}
- #analysis-tools{padding:5px 8px}
- .workstation main{padding:10px}
- .workstation .card{padding:14px}
  .start-choices{grid-template-columns:minmax(0,1fr)}
- .page-head h2{font-size:20px;width:100%}
+ .start-choice+.start-choice{border-left:0;border-top:1px solid var(--line)}
+ #t-report .studio-report{width:100%;margin:0;padding:16px;border:0}
+ #t-report>.bar:first-child{position:static!important}.report-check{top:0!important}
 }
 @media screen{
- .target-table .tbl input[type=number]{width:78px;min-height:32px;text-align:right}
+ .target-table .tbl input[type=number]{width:74px;min-height:24px;text-align:right}
  .target-table .tbl :is(th,td):first-child{text-align:left}
- .target-charts{margin:8px 0 14px}
+ .target-charts{margin:4px 0 8px}
 }
+@media screen{
+ /* One block on a screen: it runs down to the table, so the settings column has no loose end. */
+ .workstation .lab-view{display:flex;flex-direction:column}
+ .workstation .lab-view>*{flex:none}
+ .workstation .lab-view>.lab:only-child,.workstation .lab-view>.polgrid,.workstation #t-dist>.lab{flex:1 0 auto}
+}
+@media screen and (max-width:1240px) and (min-width:851px){
+ .overview-main{grid-template-columns:minmax(0,.5fr) minmax(0,1fr)}
+ .workstation .leg-matrix :is(th,td){padding-inline:5px}
+ .workstation .leg-matrix :is(th,td):nth-child(3){display:none}
+ .workstation .analysis-strip{flex-wrap:wrap;height:auto;overflow:visible;row-gap:4px;padding-block:5px}
+ .workstation .analysis-strip select{max-width:88px}
+}
+.workstation .studio-report{background:var(--surface);color:var(--ink)}
 
 </style>
 </head>
 <body class="workstation">
+<aside id="side" class="noprint">
+  <div class="brand"><b>SailLens</b><button id="side-fold" type="button" aria-label="Menu smaller of breder maken" title="Menu smaller of breder ( [ )"></button></div>
+  <nav id="wf-flow" aria-label="Hoofdnavigatie"></nav>
+  <nav id="analysis-tools" aria-label="Weergaven van het seizoen" hidden></nav>
+  <nav id="session-nav" aria-label="Schermen van de sessie"></nav>
+  <span class="sp"></span>
+  <button id="theme" type="button">Thema</button>
+</aside>
 <div class="work">
   <header class="topbar">
-    <div class="brand"><svg viewBox="0 0 26 26" fill="none"><path d="M13 2v19" stroke="#c4d2df" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 3.5c4.5 4 7 9 7.5 15h-7.5z" fill="#4fd0e0"/><path d="M11.5 6.5c-3 3.2-5 7-5.5 12h5.5z" fill="#c4d2df"/><path d="M3 22.5c2 1.6 4 1.6 6 0s4-1.6 6 0 4 1.6 6 0" stroke="#4fd0e0" stroke-width="1.6" stroke-linecap="round"/></svg><b>Sail<span>Lens</span></b></div>
-    <nav id="wf-flow" aria-label="Hoofdnavigatie"></nav>
+    <button id="side-open" type="button" aria-label="Menu openen" aria-expanded="false"></button>
+    <section id="session-bar" aria-label="Geopende sessie" hidden>
+      <strong id="status" class="sr-only"></strong><span id="session-pick"></span><span id="session-time"></span>
+    </section>
     <span class="sp"></span>
-    <button id="find-view" type="button" aria-label="Scherm zoeken" title="Scherm zoeken (⌘ K of Ctrl K)"><span>Zoeken</span><kbd>⌘ K</kbd></button>
-    <button id="theme" type="button">Thema</button>
-  </header>
-  <section id="session-bar" class="noprint" aria-label="Geopende sessie" hidden>
-    <div class="session-id"><strong id="status"></strong><span id="session-time"></span></div>
-    <nav id="session-nav" aria-label="Stappen in de sessie"></nav>
     <div class="session-tools"></div>
-  </section>
+    <button id="find-view" type="button" aria-label="Scherm zoeken" title="Scherm zoeken (⌘ K of Ctrl K)"><span>Zoeken</span><kbd>⌘K</kbd></button>
+  </header>
   <h1 id="title" class="sr-only"></h1><span id="dirty" hidden></span>
   <div id="scope" role="group" aria-label="Data scope" hidden><button type="button" data-scope="day" aria-pressed="true">Deze dag</button><button type="button" data-scope="season" aria-pressed="false">Seizoen</button></div>
   <main>
@@ -3368,7 +3630,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
   function phaseDefaults(cfg) { return { ...Object.fromEntries(phaseKeys.map(k => [k, cfg[k] ?? (k === 'sdHdg' ? 10 : SL.DEF[k])])), scope:'all', race:'', sail:'', mode:'', tack:'', range:null }; }
   const eventKey = s => JSON.stringify({sources:s.sources.map(x=>x.hash), raw:s.raw && [s.raw.t0,s.raw.n], events:(s.events?.events||[]).filter(e=>e.type!=='MiscEvent').map(({type,tl,attr})=>[type,tl,attr]), turns:s.turnEdits?.length?s.turnEdits:undefined, clocks:[s.cfg.logOff,s.cfg.evOff,s.cfg.evShiftSec,s.cfg.tStart,s.cfg.tEnd,s.cfg.maxHold,s.cfg.useEvents], channels:s.profile.channels});
   const preparationKey = s => JSON.stringify({source:eventKey(s), annotations:(s.events?.events||[]).map(e=>[e.type,e.tl,e.comments]),cfg:s.cfg, profile:s.profile, polar:s.polar, chart:s.chart, calib:s.calib, baseline:s.baseline, changed:s.calibrationChanged, reviews:s.reviews, phases:s.phaseBuild, pairs:s.manoeuvrePairs});
-  function sampleMatches(D,i,f={}) { const t=D.raw.t0+i*1000; return i>=D.i0&&i<D.i1 && (!f.range || (t>=f.range.start&&t<f.range.end)) && (!f.race || String(D.L.race[i])===String(f.race)) && (!f.sail || D.L.sailNames[D.L.sail[i]]===f.sail||D.L.sailSlots?.[D.L.sailState?.[i]]?.includes(f.sail)) && (!f.mode || SL.MODES[D.mode[i]]===f.mode) && (!f.tack || (D.tack[i]>0?'Stbd':'Port')===f.tack) && (f.scope!=='racing'||D.L.race[i]>0) && (f.scope!=='training'||D.L.testing[i]>0) && !D.L.motor?.[i]; }
+  function sampleMatches(D,i,f={}) { const t=D.raw.t0+i*1000; return i>=D.i0&&i<D.i1 && (!f.range || (t>=f.range.start&&t<f.range.end)) && (!f.race || String(D.L.race[i])===String(f.race)) && (!f.leg || 'R'+D.L.race[i]+'L'+D.L.leg[i]===f.leg) && (!f.twsMin || D.ch.TWS?.[i]>=+f.twsMin) && (!f.twsMax || D.ch.TWS?.[i]<=+f.twsMax) && (!f.sail || D.L.sailNames[D.L.sail[i]]===f.sail||D.L.sailSlots?.[D.L.sailState?.[i]]?.includes(f.sail)) && (!f.mode || SL.MODES[D.mode[i]]===f.mode) && (!f.tack || (D.tack[i]>0?'Stbd':'Port')===f.tack) && (f.scope!=='racing'||D.L.race[i]>0) && (f.scope!=='training'||D.L.testing[i]>0) && !D.L.motor?.[i]; }
   const signedAngles = new Set(['TWA','AWA','MWA']);
   const angle = (D,k) => SL.ANG.test(k) || signedAngles.has(k) || D.formulaAngles?.includes(k);
   const qualityLimits = [
@@ -4912,7 +5174,7 @@ function catInfo(by) {
   const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 7).sort();
   return { all: top.concat(all.length > 7 ? ['Other'] : []), key: p => top.includes(key(p)) ? key(p) : 'Other', col: k => k === 'Other' ? css('--muted') : SER(top.indexOf(k)) };
 }
-function legend(items) { return h('div', { class: 'legend' }, items.map(([c, t, shape]) => h('span', {}, h('i', { class: shape === 'tri' ? 'tri' : '', style: shape === 'tri' ? 'border-bottom-color:' + c : 'background:' + c }), t))); }
+function legend(items) { return h('div', { class: 'legend' }, items.map(([c, t, shape]) => h('span', {}, h('i', { class: shape || '', style: shape === 'tri' ? 'border-bottom-color:' + c : 'background:' + c }), t))); }
 
 /* ---- canvas plot ---- */
 function ticks(lo, hi, n) { const sp = (hi - lo) || 1, st0 = Math.pow(10, Math.floor(Math.log10(sp / n))), e = sp / n / st0, st = st0 * (e >= 5 ? 5 : e >= 2 ? 2 : 1), out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-6; v += st) out.push(Math.abs(v) < st * 1e-6 ? 0 : v); return { out, dec: Math.max(0, -Math.floor(Math.log10(st) + 1e-9)) }; }
@@ -4943,7 +5205,7 @@ const tipEl = h('div', { class: 'tip', hidden: '' });
 function initTips() {
   document.body.append(tipEl);
   document.addEventListener('mousemove', e => { const cv = e.target; if (!(cv instanceof HTMLCanvasElement) || !cv._hits || !cv._hits.length) { tipEl.hidden = true; return; } const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let b = null, bd = 196; for (const p of cv._hits) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; b = p; } } if (!b) { tipEl.hidden = true; cv._hot = null; return; } cv._hot = b; tipEl.textContent = String(b[2]).replace(/<br\s*\/?>/gi, " · ").replace(/<[^>]*>/g, ""); tipEl.hidden = false; const tw = tipEl.offsetWidth; tipEl.style.left = Math.min(window.innerWidth - tw - 8, e.clientX + 14) + 'px'; tipEl.style.top = (e.clientY + 14) + 'px'; });
-  document.addEventListener('click', e => { const cv = e.target; if (cv instanceof HTMLCanvasElement && cv._hot && cv._hot[3] && cv._hot[3].i != null) { A.cur = cv._hot[3].i; show('chart'); } });
+  document.addEventListener('click', e => { const cv = e.target; if (cv instanceof HTMLCanvasElement && cv._hot && !cv._phases && cv._hot[3] && cv._hot[3].i != null) { A.cur = cv._hot[3].i; show('chart'); } });
 }
 const ptip = (p, extra) => `<b>${ptime(p)}</b> ${p.mode} · ${p.tack} · ${p.sails}${p.race ? ' · ' + p.raceLeg : ''}<br>TWS ${f1(p.v.TWS)} · TWA ${f1(Math.abs(p.v.TWA))} · BSP ${f1(p.v.BSP, 2)} · pol ${f1(p.v['BSPpol%'])}%${extra ? '<br>' + extra : ''}`;
 
@@ -4956,7 +5218,9 @@ function table(head, rows, cls) {
 const heat = (v, sc) => fin(v) ? 'background:' + alpha(sc.col(v), 0.55) : '';
 /* Stored option values stay as they are; only the visible label is translated. */
 const OPT = { '': 'Alle', All: 'Alle', None: 'Geen', 'Local (smooth)': 'Vloeiend', 'Local (tight)': 'Vloeiend, strak', 'Robust local': 'Vloeiend, robuust', 'Straight line': 'Rechte lijn', 'Curve (quadratic)': 'Kromme lijn', 'Binned median': 'Mediaan per blok', seconds: 'Seconden', phases: 'Fases', Gybe: 'Gijp', Sails: 'Zeilen', 'Race leg': 'Rak', Day: 'Dag', Mode: 'Vaarmodus', Tack: 'Boeg', 'TWS bin': 'Windband', Racing: 'Alleen races', 'Move points': 'Punten verplaatsen', 'Paint cells': 'Cellen kleuren', '(erase)': '(wissen)' };
-const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, Object.hasOwn(OPT, o) ? OPT[o] : o))); return s; };
+/* Channel names as people read them; the bars mean the size without the side. */
+const CH = { absTWA: '|TWA|', absAWA: '|AWA|', abs_heel: '|Heel|', abs_rudder: '|Rudder|', Heel_norm: 'Heel (per boeg)', Rudder_norm: 'Rudder (per boeg)', 'BSPpol%': 'Polar %', 'BSP_trg%': 'BSP %', 'VMG%': 'VMG %', 'ΔVMG%': 'ΔVMG %' }, chName = k => Object.hasOwn(CH, k) ? CH[k] : k;
+const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, Object.hasOwn(OPT, o) ? OPT[o] : chName(o)))); return s; };
 const field = (lab, ctl) => h('label', { class: 'field' + (ctl && ctl.type === 'checkbox' ? ' check' : '') }, h('span', {}, lab), ctl);
 
 /* ---- phase filtering ---- */
@@ -4965,8 +5229,10 @@ function filterBar(redraw) {
   // Avoid a second tack/sail selector below the shared analysis filters.
   // Keep old local filters visible until the user resets them.
   if(!season()&&WF.session&&!A.filt.tack&&!A.filt.sails){
+    // The shared filters choose the leg; only a leg saved by an older version still shows here.
+    if(!A.filt.leg)return [];
     const legs=[...new Set(pool().map(p=>p.raceLeg).filter(v=>v&&v!=='-'))];
-    if(A.filt.leg&&!legs.includes(A.filt.leg)&&A.filt.leg!=='Racing')legs.push(A.filt.leg);
+    if(!legs.includes(A.filt.leg)&&A.filt.leg!=='Racing')legs.push(A.filt.leg);
     const input=sel('f-leg',['','Racing',...legs],A.filt.leg,v=>{A.filt.leg=v;redraw();});
     input.options[0].textContent='Alle';input.options[1].textContent='Alleen races';
     return [field('Rak',input)];
@@ -5043,8 +5309,8 @@ function blkXY(c, o) {
   const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Te weinig fases voor ${o.y} tegen ${o.x}.`)); return null; }
   const cvS = o.cvar && hasVar(o.cvar) ? scale(o.cvar, pts.map(p => p.v[o.cvar])) : null, ci = cvS ? { all: ['All'], key: () => 'All', col: () => css('--ink') } : catInfo(o.by || 'Tack');
   const xs = pts.map(gx), ys = pts.map(gy), q = (a, f) => SL.quant(a, f), xr = [q(xs, 0.005), q(xs, 0.995)], yr0 = [q(ys, 0.01), q(ys, 0.99)], pd = (yr0[1] - yr0[0]) * 0.08 || 1, yr = [yr0[0] - pd, yr0[1] + pd], px = (xr[1] - xr[0]) * 0.03 || 1;
-  const cv = h('canvas'); c.append(h('div', {}, cv));
-  const xl = (o.xl || o.x) + sfx, yl = (o.yl || o.y) + sfx, p = plot(cv, { xr: [xr[0] - px, xr[1] + px], yr, xl, yl, title: o.title, h: o.h || 300, ysuf: o.ysuf });
+  const cv = h('canvas'); cv._phases = pts; c.append(h('div', {}, cv));
+  const xl = (o.xl || chName(o.x)) + sfx, yl = (o.yl || chName(o.y)) + sfx, p = plot(cv, { xr: [xr[0] - px, xr[1] + px], yr, xl, yl, title: o.title, h: o.h || 300, ysuf: o.ysuf });
   if (o.zero != null && !sfx) p.zero(o.zero); if (o.notes) { p.note(o.notes[0], true); p.note(o.notes[1], false); }
   const sel = pts.filter(inSel), trends = [], lab = filt ? `${T.fvar} ≥ ${T.fmin}` : '';
   if (T.type !== 'None' && o.trend !== false) for (const k of ci.all) { const g = sel.filter(pt => ci.key(pt) === k); if (g.length < 6) continue; const gxs = g.map(gx), gys = g.map(gy), col = ci.col(k), l = SL.fitTrend(gxs, gys, T.type, 30); if (!l.length) continue;
@@ -5055,13 +5321,16 @@ function blkXY(c, o) {
   if (cvS) { const x = p.c, lw = 110, lx = p.W - p.pr - lw - 8, ly = p.pt + 6; x.fillStyle = alpha(css('--surface'), 0.85); x.fillRect(lx - 6, ly - 4, lw + 12, 36); for (let i = 0; i < lw; i++) { x.fillStyle = cvS.col(cvS.lo + i / lw * (cvS.hi - cvS.lo)); x.fillRect(lx + i, ly + 12, 1.5, 8); } x.fillStyle = css('--ink'); x.font = '600 10px ' + css('--font'); x.textAlign = 'left'; x.textBaseline = 'top'; x.fillText(o.cvar, lx, ly - 1); x.font = '10px ' + css('--font'); x.fillStyle = css('--ink2'); x.fillText(f1(cvS.lo, 0), lx, ly + 22); x.textAlign = 'right'; x.fillText(f1(cvS.hi, 0), lx + lw, ly + 22); }
   return { n: pts.length, nSel: sel.length, filt, lab, r: SL.corr(xs, ys), rs: SL.spearman(xs, ys), ci, trends, xl, yl, cvS: !!cvS };
 }
-function blkPerf(c, mode, by) {
+function blkPerf(c, mode, by, H) {
   const ps = phases(mode), ci = catInfo(by);
-  c.append(legend(ci.all.filter(k => ps.some(p => ci.key(p) === k)).map(k => [ci.col(k), k]).concat([[css('--muted'), '● port tack'], [css('--muted'), 'stbd tack', 'tri']])));
-  if (mode === 'Reaching') { blkXY(c, { ps, x: 'absTWA', y: 'BSPpol%', by: by === 'Tack' ? 'TWS bin' : by, title: 'BSPpol% vs |TWA| (reaching)', zero: 100, h: 340, ysuf: '%' }); return; }
+  const groups = ci.all.filter(k => ps.some(p => ci.key(p) === k)), names = H && by === 'Tack' ? { Port: 'BB', Stbd: 'SB' } : undefined;
+  c.append(legend(H ? groups.map(k => [ci.col(k), names?.[k] || k, k === 'Stbd' ? 'tri' : 'dot']).concat(names ? [] : [[css('--muted'), 'BB', 'dot'], [css('--muted'), 'SB', 'tri']])
+    : groups.map(k => [ci.col(k), k]).concat([[css('--muted'), '● port tack'], [css('--muted'), 'stbd tack', 'tri']])));
+  if (mode === 'Reaching') { blkXY(c, { ps, x: 'absTWA', y: 'BSPpol%', by: by === 'Tack' ? 'TWS bin' : by, title: 'BSPpol% vs |TWA| (reaching)', zero: 100, h: H?.(1) || 340, ysuf: '%' }); return; }
+  if (H) { const grid = h('div', { class: 'perf-grid' }); c.append(grid); c = grid; }
   const up = mode === 'Upwind';
   for (const [y, n] of [['ΔBSP', ['Sneller', 'Langzamer']], ['ΔTWA', ['Lager', 'Hoger']], ['ΔVMG', ['Beter', 'Slechter']], ['ΔVMG%', ['Beter', 'Slechter']]])
-    blkXY(c, { ps, x: 'TWS', y, by, zero: 0, notes: n, h: 190, xl: y === 'ΔVMG%' ? 'TWS (kn)' : '', ysuf: y === 'ΔTWA' ? '°' : y === 'ΔVMG%' ? '%' : '' });
+    blkXY(c, { ps, x: 'TWS', y, by, names, zero: 0, notes: n, h: H?.(2) || 190, xl: y === 'ΔVMG%' || H && y === 'ΔVMG' ? 'TWS (kn)' : '', ysuf: y === 'ΔTWA' ? '°' : y === 'ΔVMG%' ? '%' : '' });
 }
 /* track map */
 function mapGeom(D,raw=false){return TrackMap.geometry(D,raw); }
@@ -5671,15 +5940,118 @@ const WindPlots = (() => {
 })();
 
 'use strict';
+/* One selection of phases, shared by every chart on the screen and by the table below it. */
+const Link=(()=>{
+ const LIMIT=400,store=(k,v)=>{try{if(v===undefined)return localStorage.getItem('saillens-'+k);localStorage.setItem('saillens-'+k,v);}catch(e){return null;}};
+ const state={picked:new Set(),hover:null,sort:'t',dir:1,only:false,owner:null};
+ let root,list=[],charts=[],byKey=new Map(),opts={},body,rowOf=new Map();
+ const key=p=>(p.sessionId||'')+'|'+p.t+'|'+p.tack;
+ const open=()=>store('dock')!=='closed',share=()=>Math.min(.7,Math.max(.12,+store('dock-size')||.3));
+ const chosen=()=>list.filter(p=>state.picked.has(key(p)));
+ /* Height for the charts of a screen that fills the window; without a layout (tests, print) the caller's own height. */
+ function height(fallback,rows=1,used=78,dock=true){
+  const main=$('.work main')?.clientHeight||0;if(!main||window.innerWidth<850)return fallback;
+  const room=main-36-(!dock?0:open()?Math.round(main*share()):31)-used;return Math.max(170,Math.floor(room/rows));
+ }
+ /* A chart with its settings beside it instead of above it. */
+ function lab(title,controls,...content){
+  return h('section',{class:'card lab'},h('h3',{},title),h('div',{class:'lab-main'},content),h('aside',{class:'lab-side noprint','aria-label':'Instellingen van de grafiek'},controls.filter(Boolean).map(x=>Array.isArray(x)?h('div',{class:'lab-group'},x):x)));
+ }
+ function columns(){
+  const has=k=>list.some(p=>fin(p.v[k])),v=(k,label,d)=>({id:k,label,get:p=>p.v[k],text:p=>f1(p.v[k],d),num:true});
+  const season=list.some(p=>p.day&&p.i==null),base=[['TWS','TWS',1],['absTWA','TWA',1],['BSP','BSP',2],['BSPpol%','Polar %',1],['VMG','VMG',2],['VMG%','VMG %',1],['ΔBSP','ΔBSP',2],['ΔTWA','ΔTWA',1],['abs_heel','Heel',1],['abs_rudder','Roer',1],['Forestay','Forestay',1]];
+  const extra=(opts.channels||[]).filter(k=>k&&!base.some(b=>b[0]===k)).map(k=>[k,k,2]);
+  return [{id:'t',label:season?'Dag en tijd':'Tijd',get:p=>p.t,text:ptime},{id:'raceLeg',label:'Rak',get:p=>p.raceLeg,text:p=>p.raceLeg==='-'?'':p.raceLeg},{id:'sails',label:'Zeil',get:p=>p.sails,text:p=>p.sails},{id:'mode',label:'Koers',get:p=>p.mode,text:p=>p.mode},{id:'tack',label:'Boeg',get:p=>p.tack,text:p=>p.tack==='Port'?'BB':'SB'},...base.concat(extra).filter(b=>has(b[0])).map(b=>v(...b))];
+ }
+ const avg=(ps,c)=>SL.mean(ps.map(c.get).filter(fin)),digits=c=>/^(BSP|VMG|ΔBSP|ΔVMG)$/.test(c.id)?2:1;
+ function paint(){
+  const many=state.picked.size>15;for(const {cv,over} of charts){
+   const W=cv.clientWidth||cv.width,H=parseFloat(cv.style.height)||cv.height,d=window.devicePixelRatio||1;over.width=W*d;over.height=H*d;over.style.height=H+'px';
+   const c=over.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H);
+   for(const [x,y,,p] of cv._hits||[]){
+    if(!p||p.list)continue;const k=key(p),hot=state.hover===k;if(!hot&&!state.picked.has(k))continue;
+    c.beginPath();c.arc(x,y,hot?8:many?4.5:6,0,7);c.lineWidth=many&&!hot?2.5:3.5;c.strokeStyle=css('--surface');c.stroke();c.lineWidth=hot?2.5:many?1.25:1.75;c.strokeStyle=css('--ink');c.stroke();
+   }
+  }
+ }
+ function hover(k,scroll){
+  if(k===state.hover)return;rowOf.get(state.hover)?.classList.remove('hot');state.hover=k;const row=rowOf.get(k);
+  if(row){row.classList.add('hot');if(scroll)row.scrollIntoView?.({block:'nearest'});}paint();
+ }
+ function select(ps,add){
+  if(!add)state.picked.clear();for(const p of ps){const k=key(p);if(add==='toggle'&&state.picked.has(k))state.picked.delete(k);else state.picked.add(k);}
+  if(!state.picked.size)state.only=false;drawDock();paint();
+ }
+ function replay(p){
+  if(!p||p.i==null||!A.D)return;const s=WF.session;if(s){s.viewport=[Math.max(A.D.i0,p.i-120),Math.min(A.D.i1,(p.i1||p.i)+120)];s.deskMap={z:1,x:0,y:0,bearing:s.deskMap?.bearing};}
+  A.cur=p.i;show('replay');
+ }
+ function csv(){const cs=columns(),ps=chosen().length?chosen():list;dl('fases.csv',[csvRow(cs.map(c=>c.label))].concat(ps.map(p=>csvRow(cs.map(c=>c.num?(fin(c.get(p))?+c.get(p).toFixed(3):''):c.text(p))))).join('\r\n'));}
+ function head(cs){
+  const sorts=h('tr',{},cs.map(c=>{const on=state.sort===c.id;return h('th',{class:c.num?'n':'','aria-sort':on?(state.dir>0?'ascending':'descending'):null},h('button',{type:'button',class:'sort',onclick:()=>{state.dir=on?-state.dir:c.num?-1:1;state.sort=c.id;drawDock();}},c.label,on?(state.dir>0?' ↑':' ↓'):''));}));
+  const stat=(label,value,cls)=>h('tr',{class:'stat '+(cls||'')},h('td',{colspan:5},label),cs.slice(5).map(c=>h('td',{class:'n'},value(c))));
+  const sel=chosen(),rest=list.filter(p=>!state.picked.has(key(p))),rows=[sorts,stat('Gemiddelde van '+list.length,c=>f1(avg(list,c),digits(c)))];
+  if(sel.length)rows.push(stat('Selectie van '+sel.length,c=>f1(avg(sel,c),digits(c)),'sel'));
+  if(sel.length&&rest.length)rows.push(stat('Selectie min de rest',c=>{const v=avg(sel,c)-avg(rest,c);return (v>0?'+':'')+f1(v,digits(c));},'diff'));
+  return h('thead',{},rows);
+ }
+ function drawDock(){
+  if(!body)return;const cs=columns(),sel=chosen(),col=cs.find(c=>c.id===state.sort)||cs[0],n=root.querySelector('.dock-count'),act=root.querySelector('.dock-actions');
+  n.textContent=list.length+(list.length===1?' fase':' fases')+(sel.length?' · '+sel.length+' geselecteerd':'');
+  const b=(t,fn,a={})=>h('button',{type:'button',onclick:fn,...a},t),day=list.some(p=>p.i!=null);
+  act.replaceChildren(...(sel.length?[b(state.only?'Alle tonen':'Alleen selectie',()=>{state.only=!state.only;drawDock();},{'aria-pressed':String(state.only)}),day&&b('In Replay',()=>replay(sel[0])),day&&opts.exclude&&b('Buiten analyse houden',()=>opts.exclude(sel),{id:'phases-exclude'}),b('Selectie wissen',()=>select([]))]:[h('span',{class:'muted'},charts.length?'Klik of sleep in de grafiek om fases te selecteren':'Klik op een rij; met shift kies je een reeks')]).filter(Boolean),...(opts.excluded?[b(opts.excluded+' uitgesloten · herstellen',opts.restore,{id:'phases-restore'})]:[]),b('CSV',csv));
+  if(!open()){body.replaceChildren();rowOf=new Map();return;}
+  const ps=(state.only&&sel.length?sel:list).slice().sort((p,q)=>{const x=col.get(p),y=col.get(q);if(col.num&&(!fin(x)||!fin(y)))return fin(x)?-1:fin(y)?1:0;return (x>y?1:x<y?-1:0)*state.dir;});
+  rowOf=new Map();const top=body.scrollTop,rows=ps.slice(0,LIMIT).map(p=>{const k=key(p),r=h('tr',{class:state.picked.has(k)?'on':'','aria-selected':String(state.picked.has(k)),onclick:e=>{if(e.shiftKey&&state.last&&state.last!==k){const a=ps.findIndex(q=>key(q)===state.last),b=ps.indexOf(p);if(a>=0)return select(ps.slice(Math.min(a,b),Math.max(a,b)+1),'add');}state.last=k;select([p],e.shiftKey||e.metaKey||e.ctrlKey||state.picked.has(k)?'toggle':false);},ondblclick:()=>replay(p),onmouseenter:()=>hover(k),onmouseleave:()=>hover(null)},cs.map(c=>h('td',{class:c.num?'n':''},c.id==='tack'?h('i',{class:'tk '+p.tack}):null,c.text(p))));rowOf.set(k,r);return r;});
+  body.replaceChildren(h('table',{class:'tbl grid'},head(cs),h('tbody',{},rows)),...(ps.length>LIMIT?[h('p',{class:'muted'},'De eerste '+LIMIT+' van '+ps.length+' fases. Sorteer of filter om de rest te zien; de gemiddelden en CSV gaan over alles.')]:[]));body.scrollTop=top;
+ }
+ function brush(cv){
+  let from=null,box=null;const at=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
+  const nearest=(x,y)=>{let b=null,bd=170;for(const q of cv._hits||[]){const d=(q[0]-x)**2+(q[1]-y)**2;if(q[3]&&d<bd){bd=d;b=q;}}return b;};
+  const pick=(d,e)=>d.list?select(d.list,e.shiftKey?'add':false):select([d],e.shiftKey||e.metaKey||e.ctrlKey||state.picked.has(key(d))?'toggle':false);
+  cv.addEventListener('pointermove',e=>{const [x,y]=at(e);
+   if(!from){const q=nearest(x,y);hover(q&&!q[3].list?key(q[3]):null,true);return;}
+   if(!box&&Math.abs(x-from[0])+Math.abs(y-from[1])>6){box=h('div',{class:'brush'});cv.parentElement.append(box);}
+   if(box)box.style.cssText=`left:${cv.offsetLeft+Math.min(x,from[0])}px;top:${cv.offsetTop+Math.min(y,from[1])}px;width:${Math.abs(x-from[0])}px;height:${Math.abs(y-from[1])}px`;});
+  cv.addEventListener('pointerleave',()=>{if(!from)hover(null);});
+  cv.addEventListener('pointerdown',e=>{if(e.button)return;from=at(e);cv.setPointerCapture?.(e.pointerId);});
+  cv.addEventListener('pointercancel',()=>{from=null;box?.remove();box=null;});
+  cv.addEventListener('pointerup',e=>{if(!from)return;const [x,y]=at(e),[a,b]=from,dragged=box;from=null;box?.remove();box=null;
+   if(dragged){const got=new Map();for(const q of cv._hits||[])if(q[3]&&q[0]>=Math.min(a,x)&&q[0]<=Math.max(a,x)&&q[1]>=Math.min(b,y)&&q[1]<=Math.max(b,y))for(const p of q[3].list||[q[3]])got.set(key(p),p);select([...got.values()],e.shiftKey?'add':false);return;}
+   const q=nearest(x,y);if(q)pick(q[3],e);else if(!e.shiftKey)select([]);});
+  cv.addEventListener('dblclick',e=>{const q=nearest(...at(e));if(q&&!q[3].list)replay(q[3]);});
+ }
+ /* Called after a screen has drawn itself: find its charts, collect their phases and put the table below. */
+ function mount(c,o={}){
+  const owner=(WF.session?.id||'')+'|'+A.scope+'|'+(A.tab==='season');if(owner!==state.owner){state.owner=owner;state.picked.clear();state.only=false;}
+  opts=o;charts=[...c.querySelectorAll('canvas')].filter(cv=>cv._phases&&!cv.classList.contains('over')).map(cv=>{const over=h('canvas',{class:'over','aria-hidden':'true'});cv.parentElement.classList.add('plot');cv.parentElement.append(over);cv.classList.add('pickable');brush(cv);return {cv,over};});
+  list=[...new Map((charts.length?charts.flatMap(x=>x.cv._phases):o.phases||[]).map(p=>[key(p),p])).values()];state.hover=null;
+  body=h('div',{class:'dock-body'});
+  const grip=h('div',{class:'dock-grip',role:'separator',tabindex:0,'aria-label':'Hoogte van de fasetabel','aria-orientation':'horizontal','aria-valuenow':Math.round(share()*100),title:'Sleep om de tabel hoger of lager te maken'});
+  root=h('section',{class:'dock noprint'+(open()?'':' closed'),'aria-label':'Fasetabel',style:open()?'height:'+Math.round(share()*100)+'%':''},grip,h('div',{class:'dock-bar'},h('button',{type:'button',class:'dock-toggle','aria-expanded':String(open()),'aria-label':open()?'Fasetabel inklappen':'Fasetabel uitklappen',onclick:()=>{store('dock',open()?'closed':'open');show(A.tab);}},h('b',{class:'dock-count'})),h('div',{class:'dock-actions'})),body);
+  const set=v=>{store('dock-size',String(Math.min(.7,Math.max(.12,v))));show(A.tab);};
+  grip.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();set(share()+(e.key==='ArrowUp'?.05:-.05));$('.dock-grip')?.focus();}};
+  grip.onpointerdown=e=>{if(!open())return;grip.setPointerCapture?.(e.pointerId);const box=c.getBoundingClientRect(),own=root;let v=share();grip.onpointermove=m=>{v=Math.min(.7,Math.max(.12,(box.bottom-m.clientY)/box.height));own.style.height=v*100+'%';};grip.onpointerup=()=>{grip.onpointermove=grip.onpointerup=null;set(v);};};
+  c.append(root);drawDock();paint();
+ }
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.picked.size&&root?.isConnected&&!document.querySelector('dialog[open]')&&!e.target.matches?.('input,select,textarea'))select([]);});
+ /* A chart that redraws itself outside a full render (hiding a curve) keeps its marks and its table. */
+ function refresh(cv){if(!charts.some(x=>x.cv===cv)||!cv.isConnected)return;list=[...new Map(charts.flatMap(x=>x.cv._phases).map(p=>[key(p),p])).values()];drawDock();paint();}
+ return {mount,refresh,select,chosen,lab,height,key,state,get phases(){return list;}};
+})();
+
+'use strict';
 /* SailLens tabs (part 1): shell, loading, setup, events, summary, chart, phases, performance, XY, polar. */
 const R = {};
 const TABS = [['', [['home', 'Home', 'M2 8l6-5 6 5M4 7v6h8V7']]], ['Day', [['setup', 'Setup', 'M3 4h10M3 8h10M3 12h6'], ['events', 'Events', 'M4 2v12M4 3h8l-2 3 2 3H4'], ['summary', 'Summary', 'M2 13h12M4 13V8M8 13V3M12 13V6'], ['chart', 'Chart & replay', 'M2 12l4-7 3 4 2-3 3 6z'], ['phases', 'Phases', 'M2 4h12M2 8h12M2 12h12']]],
-  ['Analysis', [['perf', 'Performance', 'M2 13l4-5 3 2 5-7M11 3h3v3'], ['xy', 'XY & correlation', 'M2 2v12h12M5 10h.01M8 7h.01M11 5h.01M7 11h.01'], ['polar', 'Polar', 'M3 2v12M3 14a6 6 0 0 0 0-12a9 9 0 0 1 9 6 9 9 0 0 1-9 6'], ['sails', 'Sail chart', 'M2 2v12h12M2 9c4 0 4-5 12-5M6 14c0-4 4-6 8-6'], ['cal', 'Calibration', 'M8 2v3M8 11v3M2 8h3M11 8h3M8 8l2-2'], ['man', 'Manoeuvres', 'M2 12c3 0 3-8 6-8s3 8 6 8'], ['wind', 'Wind', 'M2 6h8a2 2 0 1 0-2-2M2 10h10a2 2 0 1 1-2 2'], ['ml', 'ML insights', 'M8 2l1.5 4L14 8l-4.5 2L8 14l-1.5-4L2 8l4.5-2z']]],
+  ['Analysis', [['perf', 'Performance', 'M2 13l4-5 3 2 5-7M11 3h3v3'], ['pivot', 'Vergelijken', 'M2 4h9M2 8h6M2 12h11M12.5 4h.01M9.5 8h.01'], ['xy', 'XY & correlation', 'M2 2v12h12M5 10h.01M8 7h.01M11 5h.01M7 11h.01'], ['polar', 'Polar', 'M3 2v12M3 14a6 6 0 0 0 0-12a9 9 0 0 1 9 6 9 9 0 0 1-9 6'], ['sails', 'Sail chart', 'M2 2v12h12M2 9c4 0 4-5 12-5M6 14c0-4 4-6 8-6'], ['cal', 'Calibration', 'M8 2v3M8 11v3M2 8h3M11 8h3M8 8l2-2'], ['man', 'Manoeuvres', 'M2 12c3 0 3-8 6-8s3 8 6 8'], ['wind', 'Wind', 'M2 6h8a2 2 0 1 0-2-2M2 10h10a2 2 0 1 1-2 2'], ['ml', 'ML insights', 'M8 2l1.5 4L14 8l-4.5 2L8 14l-1.5-4L2 8l4.5-2z']]],
   ['Season', [['season', 'Season database', 'M3 4c0-1 2-2 5-2s5 1 5 2v8c0 1-2 2-5 2s-5-1-5-2zM3 4c0 1 2 2 5 2s5-1 5-2M3 8c0 1 2 2 5 2s5-1 5-2']]],
   ['Output', [['report', 'Report', 'M4 2h6l3 3v9H4zM10 2v3h3M6 8h5M6 11h5']]]];
 const TITLE = Object.fromEntries(TABS.flatMap(g => g[1].map(t => [t[0], t[1]])));
 const DAYONLY = new Set(['summary', 'chart', 'events', 'report', 'wind']), ANY = new Set(['setup', 'season', 'home']);
-const pane = id => { const e = $('#t-' + id); e.textContent = ''; return e; };
+const pane = id => { const e = $('#t-' + id); e.textContent = ''; e.classList.toggle('lab-pane', LABS.has(id === 'season' && A.SP.length ? SeasonLab.state.view : id)); if (!e.classList.contains('lab-pane')) return e; const view = h('div', { class: 'lab-view' }); e.append(view); return view; };
+/* These screens fill the window: charts above, their phases below. */
+const LABS = new Set(['perf', 'pivot', 'xy', 'polar', 'sails', 'ml']);
 const card = (title, ...kids) => h('section', { class: 'card' }, title ? h('h3', {}, title) : null, kids);
 const mlTag = () => h('span', { class: 'tag' }, 'model');
 const bar = (...kids) => h('div', { class: 'bar noprint' }, kids);
@@ -5843,7 +6215,7 @@ R.chart = () => {
   const strips = st.strips.map((k, n) => ({ n, cv: h('canvas', { class: 'strip' }) }));
   const drawStrip = s => { const k = st.strips[s.n], a = D.ch[k]; if (!a) return; const W = s.cv.parentElement.clientWidth || 700, vals = []; for (let i = D.i0; i < D.i1; i += 5) if (fin(a[i])) vals.push(a[i]); const lo = SL.quant(vals, 0.005), hi = SL.quant(vals, 0.995), pd = (hi - lo) * 0.06 || 1;
     const p = plot(s.cv, { xr: [D.i0, D.i1], yr: [lo - pd, hi + pd], h: 120, yl: k, xfmt: v => tstr(iT(v)).slice(0, 5), pb: 20 }), x = p.c; s.p = p;
-    x.fillStyle = alpha(css('--accent'), 0.1); let rs = -1; for (let i = D.i0; i <= D.i1; i++) { const r = i < D.i1 && D.L.race[i]; if (r && rs < 0) rs = i; if (!r && rs >= 0) { x.fillRect(p.X(rs), p.pt, p.X(i) - p.X(rs), p.H - p.pt - p.pb); rs = -1; } }
+    x.fillStyle = alpha(css('--accent'), 0.055); let rs = -1; for (let i = D.i0; i <= D.i1; i++) { const r = i < D.i1 && D.L.race[i]; if (r && rs < 0) rs = i; if (!r && rs >= 0) { x.fillRect(p.X(rs), p.pt, p.X(i) - p.X(rs), p.H - p.pt - p.pb); rs = -1; } }
     const n = D.i1 - D.i0, cols = W - p.pl - p.pr, step = Math.max(1, n / cols); x.strokeStyle = SER(s.n); x.lineWidth = 1.2; x.beginPath(); let on = false;
     for (let q = 0; q < cols; q++) { const a0 = D.i0 + Math.floor(q * step), a1 = Math.min(D.i1, a0 + Math.ceil(step)); let mn = Infinity, mx = -Infinity; for (let i = a0; i < a1; i++) if (fin(a[i])) { if (a[i] < mn) mn = a[i]; if (a[i] > mx) mx = a[i]; } if (mn === Infinity) { on = false; continue; } const X = p.pl + q, y1 = Math.max(p.pt, Math.min(p.H - p.pb, p.Y(mx))), y2 = Math.max(p.pt, Math.min(p.H - p.pb, p.Y(mn))); on ? x.lineTo(X, y1) : x.moveTo(X, y1); x.lineTo(X, y2); on = true; } x.stroke();
     x.strokeStyle = css('--ink'); x.lineWidth = 1; x.beginPath(); x.moveTo(p.X(A.cur), p.pt); x.lineTo(p.X(A.cur), p.H - p.pb); x.stroke(); x.fillStyle = css('--ink'); x.font = '600 11px ' + css('--font'); x.textAlign = p.X(A.cur) > W - 90 ? 'right' : 'left'; x.textBaseline = 'top'; x.fillText(' ' + f1(a[A.cur], 2) + ' ', p.X(A.cur), p.pt + 2); };
@@ -5887,48 +6259,48 @@ function chartMode(id,state,redraw,all=false){
   if(all)modes.unshift('All');
   const picker=sel(id,modes,state.mode,value=>{state.mode=value;redraw();});
   if(all)picker.options[0].textContent='Alle';
-  return {mode:state.mode,picker:field('Grafiekmodus',picker)};
+  return {mode:state.mode,picker:field('Koers',picker)};
 }
 R.perf = () => {
   const c=pane('perf'),st=A.fst||={mode:'Upwind',by:'Tack'},b=h('div');
   if(!byOpts().includes(st.by))st.by='Tack';
   const {mode,picker}=chartMode('pf-mode',st,()=>R.perf());
-  c.append(card('Prestatie t.o.v. de targets',
-    bar(picker,field('Kleur op',sel('pf-by',byOpts(),st.by,v=>{st.by=v;R.perf();})),filterBar(()=>R.perf())),
-    bar(trendControls(()=>R.perf())),
-    h('p',{class:'muted'},mode==='Reaching'?'Elke stip is een fase. De lijn op 100% geeft de polarsnelheid aan.':'Elke stip is een fase. De nullijn geeft de doelwaarde aan.'),b));
-  blkPerf(b,mode,st.by);
+  c.append(Link.lab('Prestatie t.o.v. de targets',[
+    [picker,field('Kleur op',sel('pf-by',byOpts(),st.by,v=>{st.by=v;R.perf();})),filterBar(()=>R.perf())],
+    trendControls(()=>R.perf()),
+    h('p',{class:'muted'},mode==='Reaching'?'Elke stip is een fase. De lijn op 100% geeft de polarsnelheid aan.':'Elke stip is een fase. De nullijn geeft de doelwaarde aan.')],b));
+  blkPerf(b,mode,st.by,rows=>Link.height(rows===1?340:190,rows,56));
 };
 
 /* ---------------- XY + correlation ---------------- */
-R.xy = () => { A.xst = A.xst || { x: 'abs_heel', y: 'VMG%', mode: 'Upwind', by: 'Tack' }; xyView(pane('xy'), A.xst, () => R.xy()); };
+R.xy = () => { A.xst = A.xst || { x: 'abs_heel', y: 'VMG%', mode: 'Upwind', by: 'Tack' }; xyView(pane('xy'), A.xst, () => R.xy(), { names: { Port: 'BB', Stbd: 'SB' } }); };
 /* Shared by one day and the season: the caller supplies the pane, the settings and how to redraw. */
 function xyView(c, st, redraw, o = {}) {
   const vars = varList(); if (!vars.includes(st.x)) st.x = 'TWS'; if (!vars.includes(st.y)) st.y = 'BSP'; const b = h('div'), info = h('p', { class: 'muted' }), tt = h('div'), bys = ['Tack', 'Sails', 'Race leg', 'Mode', 'TWS bin'].concat(season() ? ['Day'] : []); if (!bys.includes(st.by)) st.by = 'Tack';
   const {mode,picker}=chartMode('xy-mode',st,()=>R.xy(),true);
-  c.append(card(o.title || 'XY graph', bar(field('X', sel('xy-x', vars, st.x, v => { st.x = v; redraw(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; redraw(); })), picker, field('Kleur op', sel('xy-by', bys, st.by, v => { st.by = v; redraw(); })), o.filters || filterBar(redraw)), bar(trendControls(redraw, { resid: true }), field('Kleur op waarde', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; redraw(); }))), b, info, tt));
-  const r = blkXY(b, { x: st.x, y: st.y, mode: mode, by: st.by, cvar: st.cvar, resid: true, h: 430, names: o.names, title: `${st.y} vs ${st.x} (${mode.toLowerCase()})` });
-  if (r) { b.prepend(legend((r.cvS ? [] : r.ci.all.map(k => [r.ci.col(k), o.names?.[k] || k])).concat([[css('--muted'), 'cirkel = BB'], [css('--muted'), 'driehoek = SB', 'tri']], r.filt && !trendCfg().hide ? [[alpha(css('--muted'), 0.4), 'vaag = niet in de trend']] : [])));
+  c.append(Link.lab(o.title || `${chName(st.y)} tegen ${chName(st.x)} · ${mode === 'All' ? 'alle koersen' : mode.toLowerCase()}`, [[field('X', sel('xy-x', vars, st.x, v => { st.x = v; redraw(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; redraw(); })), picker, field('Kleur op', sel('xy-by', bys, st.by, v => { st.by = v; redraw(); })), o.filters || filterBar(redraw), field('Kleur op waarde', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; redraw(); }))], trendControls(redraw, { resid: true })], b, info, tt));
+  const r = blkXY(b, { x: st.x, y: st.y, mode: mode, by: st.by, cvar: st.cvar, resid: true, h: Link.height(430, 1, 118), names: o.names, title: '' });
+  if (r) { b.prepend(legend((r.cvS ? [] : r.ci.all.map(k => [r.ci.col(k), o.names?.[k] || k, k === 'Stbd' ? 'tri' : k === 'Port' ? 'dot' : ''])).concat(st.by === 'Tack' && !r.cvS ? [] : [[css('--muted'), 'BB', 'dot'], [css('--muted'), 'SB', 'tri']], r.filt && !trendCfg().hide ? [[alpha(css('--muted'), 0.4), 'vaag = niet in de trend']] : [])));
     const all = phases(mode), pr = st.x !== 'TWS' && st.y !== 'TWS' ? SL.corr(SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.x])), SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.y]))) : NaN;
     const within = season() ? SL.withinDayCorr(all, p => p.v[st.x], p => p.v[st.y]) : null;
     info.textContent = `${r.n} fases` + (r.filt ? `, trend op de ${r.nSel} waar ${r.lab}` : '') + ` · correlatie r = ${f1(r.r, 2)} (rang ${f1(r.rs, 2)})` + (fin(pr) ? ` · zonder windeffect r = ${f1(pr, 2)}` : '') + (within && fin(within.r) ? ` · binnen dezelfde dag r = ${f1(within.r, 2)} (${within.days} dagen)` : '') + (trendCfg().band ? ' · Band: hier valt de trend in 80% van de herhaalde steekproeven uit deze fases. Een brede band zegt dat de lijn onzeker is.' : '');
     if (within && fin(within.r) && Math.abs(r.r) > 0.2 && Math.abs(within.r) < Math.abs(r.r) / 2) info.after(h('p', { class: 'wf-notice', id: 'day-effect' }, 'Dit verband komt vooral door verschillen tussen dagen. Binnen één dag is het veel zwakker, dus kijk eerst naar wind, zee, trim of kalibratie per dag.'));
     if (r.trends.length) { const lo = Math.min(...r.trends.map(t => t.l[0][0])), hi = Math.max(...r.trends.map(t => t.l[t.l.length - 1][0])), stp = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 14) || 50, xsT = []; for (let x = Math.ceil(lo / stp) * stp; x <= hi + 1e-9; x += stp) xsT.push(Math.round(x * 100) / 100);
       const rows = xsT.map(x => [{ t: f1(x, stp < 1 ? 1 : 0), c: 'b' }].concat(r.trends.map(t => x >= t.l[0][0] - 1e-9 && x <= t.l[t.l.length - 1][0] + 1e-9 ? f1(SL.lineAt(t.l, x), 2) : '')));
-      tt.append(h('h4', {}, 'Trendwaarden'), table([r.xl].concat(r.trends.map(t => r.yl + (r.trends.length > 1 ? ' · ' + t.k : '') + ' (' + t.n + ')')), rows, 'num'), bar(h('button', { onclick: () => dl('trend.csv', [[r.xl].concat(r.trends.map(t => r.yl + ' ' + t.k)).join(',')].concat(rows.map(rw => rw.map(x => typeof x === 'object' ? x.t : x).join(','))).join('\r\n')) }, 'Trend als CSV'))); } }
+      tt.append(h('h4', {}, 'Trendwaarden'), table([r.xl].concat(r.trends.map(t => r.yl + (r.trends.length > 1 ? ' · ' + (o.names?.[t.k] || t.k) : '') + ' (' + t.n + ')')), rows, 'num'), bar(h('button', { onclick: () => dl('trend.csv', [[r.xl].concat(r.trends.map(t => r.yl + ' ' + t.k)).join(',')].concat(rows.map(rw => rw.map(x => typeof x === 'object' ? x.t : x).join(','))).join('\r\n')) }, 'Trend als CSV'))); } }
   const ps = phases(mode), key = ['TWS', 'absTWA', 'BSP', 'BSPpol%', 'VMG%', 'ΔTWA', 'abs_heel', 'Rudder_norm', 'Forestay', 'Trim', 'Leeway_norm', 'BSP-SOG'].concat(manualKeys()).filter(k => hasVar(k) && SL.sd(ps.map(p => p.v[k])) > 1e-6).slice(0, 14), sc = { col: v => v < 0 ? mix(css('--div-mid'), css('--div-lo'), -v) : mix(css('--div-mid'), css('--div-hi'), v) };
   const M = key.map(a => key.map(b2 => SL.corr(ps.map(p => p.v[a]), ps.map(p => p.v[b2]))));
   const rank = vars.filter(k => k !== st.y && !/^(Δ|BSPpol%|BSP_trg%|VMG%?$|Target_|Polar_|PolBsp|Targ|GunBsp|Cal)/.test(k)).map(k => [k, SL.corr(ps.map(p => p.v[k]), ps.map(p => p.v[st.y]))]).filter(x => fin(x[1])).sort((a, b2) => Math.abs(b2[1]) - Math.abs(a[1])).slice(0, 12);
-  c.append(h('div', { class: 'cols' }, card('Correlatiematrix · ' + mode.toLowerCase(), table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blauw: bewegen samen. Oranje: bewegen tegengesteld. Klik op een cel om dat paar te tekenen.')),
-    card('Sterkste verbanden met ' + st.y, table(['Kanaal', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; redraw(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
-  c.querySelector('.corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { redraw(); window.scrollTo(0, 0); } });
+  c.append(h('div', { class: 'cols' }, card('Correlatiematrix · ' + mode.toLowerCase(), table([''].concat(key.map(chName)), key.map((a, i) => [{ t: chName(a), c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blauw: bewegen samen. Oranje: bewegen tegengesteld. Klik op een cel om dat paar te tekenen.')),
+    card('Sterkste verbanden met ' + chName(st.y), table(['Kanaal', 'r', ''], rank.map(([k, r2]) => { const row = [chName(k), f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; redraw(); $('.lab-view')?.scrollTo?.(0, 0); } }; return row; }), 'num'))));
+  c.querySelector('.corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { redraw(); $('.lab-view')?.scrollTo?.(0, 0); } });
 }
 
 /* ---------------- Polar ---------------- */
 function polarRows() { const P = (!season() && A.D && A.D.P) || A.polar; if (P) return { rows: P.rows, P, src: P.src === 'file' ? 'Polar' + (A.files.polar ? ' ' + A.files.polar : '') : 'Polar geschat uit deze data' }; return { rows: SL.learnPolar(pool(), 0.7), src: 'Curves geschat uit de fases (geen polar geladen)' }; }
 function drawPolar(cv, o) {
   const rows = o.rows || polarRows().rows, ps = o.ps || phases(), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 640, dp = window.devicePixelRatio || 1;
-  cv.width = W * dp; cv.height = H * dp; cv.style.height = H + 'px'; const c = cv.getContext('2d'); c.setTransform(dp, 0, 0, dp, 0, 0); c.clearRect(0, 0, W, H); cv._hits = [];
+  cv.width = W * dp; cv.height = H * dp; cv.style.height = H + 'px'; const c = cv.getContext('2d'); c.setTransform(dp, 0, 0, dp, 0, 0); c.clearRect(0, 0, W, H); cv._hits = []; cv._phases = ps;
   const tw = rows.map(r => r.tws), hide = o.hide || {}, vis = rows.filter(r => !hide[r.tws]);
   const mx = Math.max(4, ...ps.map(p => p.v.BSP).filter(fin), ...vis.flatMap(r => r.pts.map(p => p[1]))) * 1.05, R0 = Math.min(H / 2 - 26, W - 80), ox = 36, oy = H / 2, sc = R0 / mx;
   const XY = (a, b) => [ox + b * sc * Math.sin(a * SL.D2R), oy - b * sc * Math.cos(a * SL.D2R)];
@@ -5944,9 +6316,9 @@ R.polar = () => {
   const c = pane('polar'), st = A.pol = A.pol || { hide: {} }, cv = h('canvas'), { rows, src, P } = polarRows();
   const leg = h('div', { class: 'legend noprint' }), wrap = h('div', {}, cv);
   const tg = rows.filter(r => r.up).map(r => [{ t: r.tws, c: 'b' }, f1(r.up.twa), f1(r.up.bsp, 2), f1(r.up.vmg, 2), f1(r.dn.twa), f1(r.dn.bsp, 2), f1(r.dn.vmg, 2)]);
-  c.append(h('div', { class: 'polgrid' }, card('Polar en gevaren fases', bar(filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Alles tonen'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Alles verbergen')), h('p', { class: 'muted' }, src + '. Cirkel = bakboord, driehoek = stuurboord, vierkant = target. Klik op een windsnelheid om de curve te wisselen.'), leg, wrap),
+  c.append(h('div', { class: 'polgrid' }, Link.lab('Polar en gevaren fases', [[filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Alles tonen'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Alles verbergen')], h('p', { class: 'muted' }, src + '. Cirkel = bakboord, driehoek = stuurboord, vierkant = target. Klik op een windsnelheid om de curve te wisselen.')], leg, wrap),
     card('Targets', tg.length ? table(['TWS', 'TWA ↑', 'BSP ↑', 'VMG ↑', 'TWA ↓', 'BSP ↓', 'VMG ↓'], tg, 'num') : h('p', { class: 'muted' }, 'Laad een polar om targets te zien.'), P ? bar(h('button', { onclick: () => dl('polar_export.txt', SL.polarText(P.rows)) }, 'Polar exporteren (Expedition)')) : null)));
-  const draw = () => { const r = drawPolar(cv, { hide: st.hide }); leg.textContent = ''; r.tw.forEach(w => leg.append(h('button', { class: 'lg' + (st.hide[w] ? ' off' : ''), onclick: () => { st.hide[w] = !st.hide[w]; draw(); } }, h('i', { style: 'background:' + r.col(w) }), 'TWS ' + w))); }; draw();
+  const draw = () => { const r = drawPolar(cv, { hide: st.hide, h: Link.height(640, 1, 90) }); Link.refresh(cv); leg.textContent = ''; r.tw.forEach(w => leg.append(h('button', { class: 'lg' + (st.hide[w] ? ' off' : ''), onclick: () => { st.hide[w] = !st.hide[w]; draw(); } }, h('i', { style: 'background:' + r.col(w) }), 'TWS ' + w))); }; draw();
 };
 
 'use strict';
@@ -6261,10 +6633,11 @@ async function boot() {
   window.addEventListener('beforeunload', e => { if (WF.dirty || A.sDirty) { e.preventDefault(); e.returnValue = ''; } });
   // The replay, preview and time panels resize their own canvases in place.
   const work=$('.work'),selfSizing=new Set(['home','setup','boat','report','events','review','pairreview','replay','analysis']);
-  let rt,lastWidth=work.clientWidth;
+  let rt,lastWidth=work.clientWidth,lastHeight=work.clientHeight;
   function fitCharts(){
-    if(lastWidth===work.clientWidth)return;
-    lastWidth=work.clientWidth;
+    const taller=LABS.has(A.tab)||A.tab==='season'?Math.abs(lastHeight-work.clientHeight)>8:false;
+    if(lastWidth===work.clientWidth&&!taller)return;
+    lastWidth=work.clientWidth;lastHeight=work.clientHeight;
     clearTimeout(rt);
     const tab=A.tab;
     if(!tab||selfSizing.has(tab))return;
@@ -6440,7 +6813,7 @@ R.wind = () => {
   const shifts = SL.windShifts(D);
   c.append(h('div', { class: 'kpis' }, kpi('Gemiddelde richting', f1(w.mean, 0), '°', `${f1(SL.w360(w.mean + w.lo), 0)}° tot ${f1(SL.w360(w.mean + w.hi), 0)}° in 90% van de tijd`), kpi('Trend', (w.slope > 0 ? '+' : '') + f1(w.slope, 0), '°/h', Math.abs(w.slope) < 2 ? 'geen vaste trend' : w.slope > 0 ? 'ruimend (rechtsom)' : 'krimpend (linksom)'), kpi('Schommeling', '±' + f1(w.amp, 0), '°', fin(w.period) ? 'ongeveer elke ' + f1(w.period / 60, 0) + ' min' : 'geen vast ritme'), kpi('Windsnelheid', f1(w.twsMed), 'kn', 'mediaan'), kpi('Vlagen', '+' + f1((w.gust - 1) * 100, 0), '%', 'hoogste 5% t.o.v. mediaan'), kpi('Luwtes', f1((w.lull - 1) * 100, 0), '%', 'laagste 5% t.o.v. mediaan')));
   const s1 = card('Richting en snelheid'), cv1 = h('canvas'), cv2 = h('canvas'); c.append(s1); s1.append(h('div', {}, cv1), h('div', {}, cv2));
-  const race = p => { const x = p.c; x.fillStyle = alpha(css('--accent'), 0.1); let rs = -1; for (let i = D.i0; i <= D.i1; i++) { const r = i < D.i1 && D.L.race[i]; if (r && rs < 0) rs = i; if (!r && rs >= 0) { x.fillRect(p.X(rs), p.pt, p.X(i) - p.X(rs), p.H - p.pt - p.pb); rs = -1; } } };
+  const race = p => { const x = p.c; x.fillStyle = alpha(css('--accent'), 0.055); let rs = -1; for (let i = D.i0; i <= D.i1; i++) { const r = i < D.i1 && D.L.race[i]; if (r && rs < 0) rs = i; if (!r && rs >= 0) { x.fillRect(p.X(rs), p.pt, p.X(i) - p.X(rs), p.H - p.pt - p.pb); rs = -1; } } };
   const dv = w.d.map(v => SL.w360(w.mean + v) > 360 ? v : v), lo = Math.min(...w.d) - 3, hi = Math.max(...w.d) + 3, tf = v => tstr(iT(v)).slice(0, 5);
   const p1 = plot(cv1, { xr: [D.i0, D.i1], yr: [w.mean + lo, w.mean + hi], h: 250, yl: 'TWD, gemiddelde per minuut', ysuf: '°', xfmt: tf, pb: 22 }); race(p1); p1.zero(w.mean); p1.note('rechts', true); p1.note('links', false);
   p1.line(w.t.map((t, k) => [t, w.mean + w.d[k]]), css('--s1'), 1.6); p1.line(SL.fitTrend(w.t, w.d.map(v => w.mean + v), 'Local (tight)', 40), css('--ink'), 2.5);
@@ -6454,6 +6827,59 @@ R.wind = () => {
   const p4 = plot(cv4, { xr: [Math.min(...w.s) - 0.3, Math.max(...w.s) + 0.3], yr: [w.mean + lo, w.mean + hi], h: 230, xl: 'TWS (kn)', yl: 'TWD', ysuf: '°' }); w.t.forEach((t, k) => p4.dot(w.s[k], w.mean + w.d[k], alpha(css('--s1'), 0.5), null, null, false, 2)); p4.line(SL.fitTrend(w.s, w.d.map(v => w.mean + v), 'Local (smooth)', 24), css('--ink'), 2.5);
   s2.append(h('p', { class: 'muted' }, `Onder: richting tegen windsnelheid (correlatie ${f1(SL.corr(w.s, w.d), 2)}). Loopt de lijn schuin, dan komen de vlagen uit een andere richting dan de luwtes.`));
 };
+
+'use strict';
+/* Compare groups of phases: sails, tacks, legs, wind bands or days, on any channel. */
+const Pivot=(()=>{
+ const BY={Sails:['Zeil',p=>p.sails],Tack:['Boeg',p=>p.tack==='Port'?'BB':'SB'],'Race leg':['Rak',p=>p.raceLeg==='-'?'Buiten race':p.raceLeg],Race:['Race',p=>p.race?'Race '+p.race:'Buiten race'],Mode:['Koers',p=>p.mode],'TWS bin':['Windband',p=>{const w=Math.floor(p.v.TWS/2)*2;return fin(w)?pad2(w)+'–'+pad2(w+2)+' kn':'–';}],Day:['Dag',p=>p.day||'Deze dag']};
+ const START=['TWS','absTWA','BSP','BSPpol%','VMG%','ΔTWA','abs_heel','abs_rudder'],NAME={absTWA:'TWA',abs_heel:'Heel',abs_rudder:'Roer','BSPpol%':'Polar %','VMG%':'VMG %'},label=k=>NAME[k]||k;
+ const fresh=()=>({by:'Sails',split:'',value:'VMG%',mode:'Upwind',min:3,shown:START.slice(),sort:'',dir:-1});
+ const stats=(ps,k)=>{const v=ps.map(p=>p.v[k]).filter(fin),m=SL.mean(v),s=v.length>1?SL.sd(v):NaN;return {n:v.length,m,e:fin(s)?1.645*s/Math.sqrt(v.length):NaN};};
+ const group=(ps,by)=>{const m=new Map();for(const p of ps){const k=BY[by][1](p);if(!m.has(k))m.set(k,[]);m.get(k).push(p);}return m;};
+ const digits=k=>/^(BSP|VMG|SOG|ΔBSP|ΔVMG)$/.test(k)?2:1;
+ /* One line per group: the mean as a mark, its margin as a bar. */
+ function draw(cv,rows,series,k,H){
+  const W=cv.parentElement.clientWidth||700,d=window.devicePixelRatio||1,left=Math.min(170,W*.3),right=18,top=8,foot=34,step=Math.min(46,Math.max(18,(H-top-foot)/rows.length));H=Math.max(rows.length*18,Math.min(H,Math.round(step*rows.length)))+top+foot;
+  cv.width=W*d;cv.height=H*d;cv.style.height=H+'px';const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,W,H);cv._hits=[];
+  const marks=rows.flatMap(r=>r.parts).filter(q=>fin(q.s.m)),lo0=Math.min(...marks.map(q=>q.s.m-(q.s.e||0))),hi0=Math.max(...marks.map(q=>q.s.m+(q.s.e||0))),pad=(hi0-lo0)*.06||1,lo=lo0-pad,hi=hi0+pad,X=v=>left+(v-lo)/(hi-lo)*(W-left-right),bottom=H-foot,tx=ticks(lo,hi,Math.max(3,Math.floor((W-left)/90)));
+  c.font='11px '+css('--font');c.strokeStyle=css('--grid');c.fillStyle=css('--muted');c.textAlign='center';c.textBaseline='top';
+  for(const v of tx.out){c.beginPath();c.moveTo(X(v),top);c.lineTo(X(v),bottom);c.stroke();c.fillText(v.toFixed(tx.dec),X(v),bottom+5);}
+  c.fillStyle=css('--ink2');c.fillText(label(k)+(replayUnit(k)&&!k.endsWith('%')?' ('+replayUnit(k)+')':''),left+(W-left-right)/2,H-13);
+  rows.forEach((r,i)=>{const y0=top+(i+.5)*(bottom-top)/rows.length;c.textAlign='right';c.textBaseline='middle';c.fillStyle=css('--ink');let t=r.name;while(t.length>3&&c.measureText(t).width>left-16)t=t.slice(0,-2);c.fillText(t===r.name?t:t+'…',left-10,y0);
+   r.parts.forEach(q=>{if(!fin(q.s.m))return;const j=series.indexOf(q.series),y=y0+(j-(series.length-1)/2)*Math.min(11,(bottom-top)/rows.length/(series.length+.6)),col=q.color;
+    if(fin(q.s.e)){c.strokeStyle=col;c.lineWidth=2;c.beginPath();c.moveTo(X(q.s.m-q.s.e),y);c.lineTo(X(q.s.m+q.s.e),y);c.stroke();}
+    c.fillStyle=col;c.strokeStyle=css('--surface');c.lineWidth=1.5;c.beginPath();c.arc(X(q.s.m),y,4.5,0,7);c.fill();c.stroke();
+    cv._hits.push([X(q.s.m),y,`${r.name}${q.series?' · '+q.series:''}<br>${label(k)} ${f1(q.s.m,digits(k))}${fin(q.s.e)?' ± '+f1(q.s.e,digits(k)):''} · ${q.s.n} fases`,{list:q.ps}]);});});
+  cv._phases=rows.flatMap(r=>r.ps);
+ }
+ function render(c,st,redraw){
+  Object.assign(st,{...fresh(),...st});const vars=varList(),shared=!season()&&WF.session?.analysisFilter?.mode,mode=shared||st.mode;
+  if(!vars.includes(st.value))st.value=vars.includes('VMG%')?'VMG%':'BSP';
+  const allBy=Object.keys(BY).filter(k=>k!=='Day'||season()),opt=(id,values,val,on,names)=>{const s=sel(id,values,val,on);[...s.options].forEach((o,i)=>o.textContent=names[i]);return s;};
+  if(!allBy.includes(st.by))st.by='Sails';if(!allBy.includes(st.split)||st.split===st.by)st.split='';
+  const set=k=>v=>{st[k]=v;redraw();},ps=phases(mode),shown=st.shown.filter(k=>vars.includes(k)),box=h('div'),under=h('div',{class:'pivot-table'});
+  const controls=[[field('Vergelijk',opt('pivot-by',allBy,st.by,set('by'),allBy.map(k=>BY[k][0]))),field('Splits op',opt('pivot-split',['',...allBy.filter(k=>k!==st.by)],st.split,set('split'),['Niet',...allBy.filter(k=>k!==st.by).map(k=>BY[k][0])])),field('Waarde',opt('pivot-value',vars,st.value,set('value'),vars.map(label))),
+    shared?null:field('Koers',opt('pivot-mode',['Upwind','Downwind','Reaching','All'],st.mode,set('mode'),['Aan de wind','Voor de wind','Halve wind','Alle'])),field('Minstens',h('input',{type:'number',id:'pivot-min',min:1,max:99,value:st.min,title:'Groepen met minder fases blijven weg',onchange:e=>{st.min=Math.max(1,Math.min(99,Math.round(+e.target.value)||3));redraw();}}))],
+   [h('b',{},'Kolommen'),h('div',{class:'chips'},shown.map(k=>h('button',{type:'button',title:'Kolom verwijderen','aria-label':'Kolom '+label(k)+' verwijderen',onclick:()=>{st.shown=st.shown.filter(x=>x!==k);redraw();}},label(k)+' ×'))),(()=>{const rest=vars.filter(k=>!shown.includes(k)),s=opt('pivot-add',['',...rest],'',v=>{if(v){st.shown=[...shown,v];redraw();}},['Kolom toevoegen',...rest.map(label)]);s.setAttribute('aria-label','Kolom toevoegen');return s;})()]];
+  c.append(Link.lab(label(st.value)+' per '+BY[st.by][0].toLowerCase(),controls,box,under));
+  const splits=st.split?[...group(ps,st.split).keys()].sort().slice(0,6):[''],color=(name,i)=>st.split==='Tack'?css(name==='BB'?'--port':'--stbd'):st.by==='Tack'&&!st.split?null:SER(i);
+  const all=[...group(ps,st.by)].map(([name,q])=>({name,ps:q,parts:splits.map((x,i)=>{const own=st.split?q.filter(p=>BY[st.split][1](p)===x):q;return {series:x,ps:own,s:stats(own,st.value),color:color(x,i)||css(name==='BB'?'--port':'--stbd')};}).filter(x=>x.s.n>=(st.split?Math.min(st.min,3):st.min))})),rows=all.filter(r=>r.ps.length>=st.min&&r.parts.length),left=all.length-rows.length;
+  const sortVal=r=>st.sort==='n'?r.ps.length:st.sort?stats(r.ps,st.sort).m:NaN;
+  rows.sort((a,b)=>st.sort?((sortVal(a)||0)-(sortVal(b)||0))*st.dir:a.name.localeCompare(b.name,'nl',{numeric:true}));
+  if(!rows.length){box.append(h('p',{class:'muted'},ps.length?'Geen groep met minstens '+st.min+' fases en een waarde voor '+label(st.value)+'.':'Geen fases binnen deze filters.'));return;}
+  if(st.split)box.append(legend(splits.map((x,i)=>[color(x,i),x])));
+  const cv=h('canvas',{'aria-label':label(st.value)+' per '+BY[st.by][0].toLowerCase()});box.append(h('div',{},cv));
+  draw(cv,rows,splits,st.value,Link.height(300,1,150+Math.min(rows.length,7)*25));
+  const sorter=(k,t)=>h('button',{type:'button',class:'sort',onclick:()=>{st.dir=st.sort===k?-st.dir:-1;st.sort=k;redraw();}},t,st.sort===k?(st.dir>0?' ↑':' ↓'):''),best=k=>{const v=rows.map(r=>stats(r.ps,k).m).filter(fin);return v.length>1?Math.max(...v):NaN;};
+  const heads=[h('button',{type:'button',class:'sort',onclick:()=>{st.sort='';redraw();}},BY[st.by][0]),sorter('n','Fases'),...shown.map(k=>sorter(k,label(k)))],good=Object.fromEntries(['BSPpol%','VMG%','VMG'].map(k=>[k,best(k)]));
+  const line=(name,q,attrs)=>{const r=[{t:name,c:'b'},q.length,...shown.map(k=>{const s=stats(q,k);return {t:f1(s.m,digits(k)),c:attrs&&fin(good[k])&&s.m===good[k]?'top':''};})];if(attrs)r._attrs=attrs;return r;};
+  under.append(table(heads,rows.map(r=>line(r.name,r.ps,{class:'click',title:'Selecteer deze fases',onclick:e=>Link.select(r.ps,e.shiftKey?'add':false)})).concat([line('Alles',ps)]),'num'));
+  if(st.split&&splits.length>1)under.append(h('h4',{},label(st.value)+' per '+BY[st.split][0].toLowerCase()),table([BY[st.by][0],...splits,...(splits.length===2?[splits[0]+' − '+splits[1]]:[])],rows.map(r=>{const at=x=>r.parts.find(q=>q.series===x)?.s;return [{t:r.name,c:'b'},...splits.map(x=>f1(at(x)?.m,digits(st.value))+(at(x)?' ('+at(x).n+')':'')),...(splits.length===2?[{t:at(splits[0])&&at(splits[1])?f1(at(splits[0]).m-at(splits[1]).m,digits(st.value)):'–',c:'b'}]:[])];}),'num'));
+  under.append(h('p',{class:'muted'},'Streep: 90%-marge van het gemiddelde. Fases vlak na elkaar lijken op elkaar, dus de echte onzekerheid is groter.'+(left?' '+left+(left===1?' groep':' groepen')+' met te weinig fases niet getoond.':'')));
+ }
+ return {render,fresh,BY,group,stats};
+})();
+R.pivot=()=>{A.pvst=A.pvst||Pivot.fresh();Pivot.render(pane('pivot'),A.pvst,()=>R.pivot());};
 
 'use strict';
 /* The boat-first workspace. Legacy specialist plots remain available inside Analyse. */
@@ -6533,7 +6959,7 @@ const WF = (() => {
     const s = { ...session, raw: A.raw, events: A.events, polar: A.polar ? { rows: A.polar.rows, src: A.polar.src } : null, chart: A.chart,
       cfg: A.cfg, calib: A.calib || SL.CAL0, files: A.files, cur: A.cur, view: A.view,
       tab: ['home', 'boat', 'season'].includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
-      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
+      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, pvst: A.pvst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
     if(s.manoeuvrePairs)s.manoeuvrePairs=Object.fromEntries(Object.entries(s.manoeuvrePairs).filter(([,p])=>
       !pairPreviews.has(p)||pairPreviews.get(p)!==JSON.stringify(p)));
     return clone ? structuredClone(s) : s;
@@ -6596,8 +7022,8 @@ const WF = (() => {
     session = s;
     Object.assign(A, { raw: s.raw, events: s.events, polar: s.polar ? SL.makePolar(s.polar.rows, s.polar.src) : null, chart: s.chart || SL.newChart(), cfg: s.cfg,
       calib: s.calib, files: s.files, cur: s.cur || 0, view: s.view || { z: 1, x: 0, y: 0 }, D: D || null, demo: !!s.demo, scope: 'day', ml: {}, evDirty: false,
-      filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
-    for (const k of ['filt', 'cst', 'xst', 'st', 'fst', 'mnst', 'rst', 'est', 'pol']) if (s.ui?.[k]) A[k] = s.ui[k];
+      filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, pvst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
+    for (const k of ['filt', 'cst', 'xst', 'st', 'fst', 'pvst', 'mnst', 'rst', 'est', 'pol']) if (s.ui?.[k]) A[k] = s.ui[k];
     analysisMode = s.ui?.analysisMode || 'Overzicht'; reviewMode = s.ui?.reviewMode || 'Fases'; mobileView = s.ui?.mobileView || 'Beide'; selectedKey = s.ui?.selectedKey || null;
     if (switched) savedContent = contentKey(snapshot(false), boat());
   }
@@ -6716,8 +7142,8 @@ const WF = (() => {
   function filteredPhases(ps, purpose = 'performance') {
     if (!session || season()) return ps;
     if (purpose === 'calibration') return SL.calibrationReferences(A.D,session).phases;
-    const r = session.selections.analysis, {mode,...filters}=session.analysisFilter||{};
-    return ps.filter(p => phaseMatches(p) && (!mode||p.mode===mode) && SL.sampleMatches(A.D,p.i,filters) && SL.performanceAllowed({ start: p.t, end: iT(p.i1) }, session.reviews) && (!r || (p.t >= r.start && iT(p.i1) <= r.end)));
+    const r = session.selections.analysis, {mode,twsMin,twsMax,...filters}=session.analysisFilter||{};
+    return ps.filter(p => phaseMatches(p) && (!mode||p.mode===mode) && (!twsMin||p.v.TWS>=+twsMin) && (!twsMax||p.v.TWS<=+twsMax) && SL.sampleMatches(A.D,p.i,filters) && SL.performanceAllowed({ start: p.t, end: iT(p.i1) }, session.reviews) && (!r || (p.t >= r.start && iT(p.i1) <= r.end)));
   }
   function objects(D = A.D) {
     if (!D) return [];
@@ -7645,20 +8071,21 @@ const WF = (() => {
       kpi('Wind', f1(windPhases.length ? SL.mean(windPhases) : wind, 1), ' kn', windPhases.length ? f1(SL.quant(windPhases, .05), 0) + ' tot ' + f1(SL.quant(windPhases, .95), 0) + ' kn' : ''),
       kpi('Tacks', tacks, '', lost(tackLoss)), kpi('Gijpen', gybes, '', lost(gybeLoss)), kpi('Vaartijd', dur(stats.valid).slice(0, 5), ' uur', stats.target ? f1(stats.percent, 0) + '% onder ' + threshold + '% polar' : '')));
     // What is missing decides what can be trusted; say it before the numbers are read.
+    c.querySelector('.kpis').append(h('div', { class: 'kpi-action noprint' }, btn('Dagrapport maken', () => DayReport.dialog(), true)));
     const todo = [];
     if (!A.events?.events?.length) todo.push(['Geen events: races, rakken en zeilen ontbreken.', 'Events toevoegen', () => show('events')]);
     if (!stats.target) todo.push(['Geen polar: percentages en targets ontbreken.', 'Polar toevoegen', () => Workbench.polarDialog()]);
     if (A.D.warn?.length) todo.push([A.D.warn.join(' '), 'Naar Gegevens', () => show('setup')]);
     if (todo.length) c.append(h('section', { class: 'card todo' }, todo.map(([text, label, go]) => h('div', {}, h('span', {}, text), btn(label, go)))));
     const track = h('canvas', { 'aria-label': 'Track van de sessie, gekleurd op bootsnelheid' }), trackBox = h('div', { class: 'track-box' }, track);
-    const trackCard = card('Track', help('Donkerder is sneller.'), trackBox, bar(btn('Afspelen in Replay', () => show('replay'), true))); trackCard.classList.add('overview-track');
-    c.append(h('div', { class: 'overview-main' }, trackCard, Workbench.legOverview(comparisonData, A.D, session, threshold)));
-    timePanel(c, false);
-    c.append(card('Waar ging snelheid verloren', stats.target ? help(`${dur(stats.slow)} onder ${threshold}% van de polar: ${dur(stats.manoeuvre)} rond manoeuvres en ${dur(stats.straight)} rechtuit.`) : help('Voeg een polar toe om te zien waar je onder de polarsnelheid voer.'),
+    const trackCard = card('Track', trackBox); trackCard.classList.add('overview-track');
+    const right = h('div', { class: 'overview-right' }, Workbench.legOverview(comparisonData, A.D, session, threshold)); c.append(h('div', { class: 'overview-main' }, trackCard, right));
+    timePanel(right, false);
+    const more = h('div', { class: 'overview-more' }); c.append(more); more.append(card('Waar ging snelheid verloren', stats.target ? help(`${dur(stats.slow)} onder ${threshold}% van de polar: ${dur(stats.manoeuvre)} rond manoeuvres en ${dur(stats.straight)} rechtuit.`) : help('Voeg een polar toe om te zien waar je onder de polarsnelheid voer.'),
       table(['Langzaam tijdvak', 'Duur', ''], stats.slowRanges.filter(x => x.seconds >= 10).sort((a, b) => b.seconds - a.seconds).slice(0, 8).map(r => [tstr(r.start) + ' – ' + tstr(r.end), dur(r.seconds), btn('Onderzoek', () => RaceTools.compareSlow(r))])),
       h('details', {}, h('summary', {}, 'Drempel en berekening'), bar(field('Drempel polar %', h('input', { type: 'number', min: 1, max: 150, value: threshold, onchange: e => { session.slowThreshold = Math.max(1, Math.min(150, +e.target.value || 95)); show('analysis'); } }))),
         help(`BSP gedeeld door polarsnelheid. Telt alle geldige vaartijd met een polar of gelogde target, ook buiten de stabiele fases. Vaartijd: race actief, of TWS ≥ 2 kn, |TWA| ≥ 25° en BSP ≥ 0,2 kn. Manoeuvre: ${A.cfg.manBefore} s ervoor tot ${A.cfg.manAfter} s erna. Zonder target: ${dur(stats.unknown)}. Ongeldig: ${stats.invalid} s, buiten performance gehouden: ${stats.excluded} s. Polarbron: ${A.D.polarSrc}.`))));
-    comparison(c, comparisonData); notes(c); c.append(bar(btn('Dagrapport maken', () => DayReport.dialog(), true)));
+    comparison(more, comparisonData); notes(more);
     const data = A.D;
     const resize = () => { const w = trackBox.clientWidth || 600, H = trackBox.clientHeight || 340; drawMap(track, { data, v: 'BSP', w, h: H, bar: H > 0 && w > 700 }); };
     resize(); if (window.ResizeObserver) { overviewObserver?.disconnect(); overviewObserver = new ResizeObserver(() => { if (A.tab === 'analysis' && track.isConnected) resize(); }); overviewObserver.observe(trackBox); }
@@ -7761,7 +8188,7 @@ const WF = (() => {
 /* Preparation workspace, explicit analysis releases and a curated, immutable report. */
 const STUDIO=(()=>{
  const prep=[['setup','Gegevens'],['replay','Replay'],['events','Events'],['review','Fases'],['pairreview','Kalibratieparen'],['cal','Kalibratie']];
- const modules=[['analysis','Overzicht'],['daycharts','Tijdgrafieken'],['perf','Snelheid & VMG'],['xy','XY & correlaties'],['ml','Insights'],['man','Manoeuvres'],['prestart','Prestart'],['dist','Verdelingen'],['wind','Wind'],['summary','Tabellen'],['polar','Polar'],['sails','Zeilen']];
+ const modules=[['analysis','Overzicht'],['daycharts','Tijdgrafieken'],['perf','Snelheid & VMG'],['pivot','Vergelijken'],['xy','XY & correlaties'],['ml','Insights'],['man','Manoeuvres'],['prestart','Prestart'],['dist','Verdelingen'],['wind','Wind'],['summary','Fasetabel'],['polar','Polar'],['sails','Zeilen']];
  const analytical=new Set(modules.map(x=>x[0]));
  const S=()=>WF.session, safe=fn=>async(...a)=>{try{return await fn(...a);}catch(e){banner(e.message,true);}}, button=(text,fn,primary=false,attrs={})=>h('button',{type:'button',class:primary?'primary':'',onclick:fn,...attrs},text), help=t=>h('p',{class:'muted'},t);
  const local=t=>new Date(t+A.cfg.dispOff*36e5).toISOString().slice(0,19), fromLocal=t=>Date.parse(t+'Z')-A.cfg.dispOff*36e5;
@@ -7808,17 +8235,20 @@ const STUDIO=(()=>{
   const fields=Object.entries(phaseFilterLabels).map(([k,label])=>{
    const values=options[k];
    if(f[k]&&!values.includes(String(f[k])))values.push(String(f[k]));
-   const input=sel('analysis-'+k,['',...values],String(f[k]||''),value=>apply({...f,[k]:value}));
-   input.options[0].textContent='Alle';
-   if(f[k])input.classList.add('in-use');
+   const racing=k==='race'&&values.length,value=k==='race'&&f.scope==='racing'?'racing':String(f[k]||'');
+   const input=sel('analysis-'+k,['',...(racing?['racing']:[]),...values],value,v=>{const next={...f,[k]:v==='racing'?'':v};if(k==='race'){if(v==='racing')next.scope='racing';else delete next.scope;next.leg='';}if(k==='leg'&&v)next.race='';apply(next);});
+   input.options[0].textContent='Alle';if(racing){input.options[1].textContent='Alleen races';values.forEach((v,i)=>input.options[i+2].textContent='Race '+v);}
+   if(k==='tack')[...input.options].slice(1).forEach(o=>o.textContent=o.value==='Port'?'BB':o.value==='Stbd'?'SB':o.value);
+   if(value)input.classList.add('in-use');
    return field(label,input);
   });
   const time=button(r?tstr(r.start)+' – '+tstr(r.end):'Hele sessie',()=>PrepDesk.dialog('Tijdvak instellen',WF.selectionBar()),false,{class:r?'in-use':'',title:'Kies tijdvak of bewaar als A/B'});
   time.prepend(DeskUI.icon('clock'));
+  const wind=(k,label)=>h('input',{type:'number',id:'analysis-'+k,min:0,max:60,step:1,placeholder:label,'aria-label':'TWS '+label,value:f[k]||'',class:f[k]?'in-use':'',onchange:e=>{const v=+e.target.value;apply({...f,[k]:v>0?v:''});}});
   const total=A.D.phases.length,used=WF.filteredPhases(A.D.phases).length,quality=s.phaseBuild?.quality;
   const count=button(used+' van '+total+' fases',()=>{show('review');const box=$('#phase-quality-filters');if(box)box.open=true;},false,{id:'analysis-phase-count',class:quality?'':'in-use',title:'Kwaliteitsfilter: '+qualityText(quality)+'. Klik om te wijzigen.'});
   c.prepend(h('div',{class:'analysis-strip noprint','aria-label':'Analysefilters',role:'group'},
-   time,fields,count,button('Filters wissen',()=>{WF.resetTime();A.filt={sails:'',leg:'',tack:'',day:''};apply({});})));
+   time,fields,h('span',{class:'field tws-range'},h('span',{},'TWS'),wind('twsMin','van'),wind('twsMax','tot')),count,button('Filters wissen',()=>{WF.resetTime();A.filt={sails:'',leg:'',tack:'',day:''};apply({});})));
  }
  async function publish(target='analysis'){const s=WF.snapshot();SL.validatePreparation(s,A.D);const signature=SL.preparationKey(s),versions=S().analysisVersions||(S().analysisVersions=[]),oldStage=S().stage,pushed=!latest()||SL.preparationKey(latest().input)!==signature;
   if(pushed)versions.push({number:(latest()?.number||0)+1,at:Date.now(),signature,input:SL.versionInput(s)});
@@ -7827,11 +8257,13 @@ const STUDIO=(()=>{
  function phaseChoices(D){
   return {
    race:[...new Set(D.L.race)].filter(Boolean).sort((a,b)=>a-b).map(String),
+   leg:D.L.race.some(Boolean)?[...new Set(Array.from(D.L.race,(r,i)=>r?'R'+r+'L'+D.L.leg[i]:''))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})):[],
    sail:[...new Set([...D.L.sailNames,...(D.L.sailSlots||[]).flat()])].filter(Boolean),
    mode:[...SL.MODES], tack:['Port','Stbd']
   };
  }
- const phaseFilterLabels={race:'Race',sail:'Zeil',mode:'Vaarmodus',tack:'Boeg'};
+ const phaseFilterLabels={race:'Race',leg:'Rak',sail:'Zeil',mode:'Koers',tack:'Boeg'};
+ const shownFilter=([k,v])=>({scope:'alleen races',twsMin:'TWS vanaf '+v+' kn',twsMax:'TWS tot '+v+' kn'})[k]||(phaseFilterLabels[k]||k)+' '+v;
  function phaseSettings(rules){
   const defaults=SL.phaseDefaults(A.cfg), settings={};
   for(const key of SL.phaseBaseKeys){
@@ -8063,26 +8495,54 @@ const STUDIO=(()=>{
   });
   c.append(button('Extra tijdgrafiek',()=>{channels.push(vars.find(v=>!channels.includes(v))||'BSP');show('daycharts');}));
  }
- function distributions(){const c=pane('dist'),s=S(),key=s.distVariable||'BSP',basis=s.distBasis||'seconds';c.append(bar(field('Variabele',sel('dist-variable',varList(),key,v=>{s.distVariable=v;show('dist');})),field('Basis',sel('dist-basis',['seconds','phases'],basis,v=>{s.distBasis=v;show('dist');}))),help(basis==='seconds'?'Alle geldige meetseconden binnen je selectie, inclusief minder goed gevaren stukken.':'Verdeling van de gemiddelden van jouw gegenereerde fases.'));
-  const D=A.D,values=basis==='phases'?WF.filteredPhases(D.phases).map(p=>p.v[key]):Array.from(D.ch[key].subarray(...WF.rangeIndices())),v=values.filter(fin);if(!v.length){c.append(help('Geen geldige waarden voor deze selectie.'));return;}const lo=SL.quant(v,0),hi=SL.quant(v,1),width=(hi-lo||1)/20,bins=Array.from({length:20},(_,i)=>({lo:lo+i*width,n:0}));v.forEach(x=>bins[Math.min(19,Math.floor((x-lo)/width))].n++);const cv=h('canvas');c.append(card('Verdeling · '+key,h('div',{class:'kpis'},kpi('Waarden',v.length),kpi('Mediaan',f1(SL.median(v),2)),kpi('10–90%',f1(SL.quant(v,.1),2)+' – '+f1(SL.quant(v,.9),2))),cv));const p=plot(cv,{xr:[lo,hi===lo?lo+1:hi],yr:[0,Math.max(...bins.map(b=>b.n))/v.length*100*1.1],h:280,xl:key,yl:'% van geldige waarden'});p.c.fillStyle=css('--s1');for(const b of bins)p.c.fillRect(p.X(b.lo),p.Y(b.n/v.length*100),Math.max(1,p.X(b.lo+width)-p.X(b.lo)-2),p.Y(0)-p.Y(b.n/v.length*100));
+ function distributions(){const c=pane('dist'),s=S(),key=s.distVariable||'BSP',basis=s.distBasis||'seconds';const controls=[field('Variabele',sel('dist-variable',varList(),key,v=>{s.distVariable=v;show('dist');})),field('Basis',sel('dist-basis',['seconds','phases'],basis,v=>{s.distBasis=v;show('dist');})),help(basis==='seconds'?'Alle geldige meetseconden binnen je selectie, inclusief minder goed gevaren stukken.':'Verdeling van de gemiddelden van je fases.')];
+  const D=A.D,values=basis==='phases'?WF.filteredPhases(D.phases).map(p=>p.v[key]):Array.from(D.ch[key].subarray(...WF.rangeIndices())),v=values.filter(fin);if(!v.length){c.append(Link.lab('Verdeling · '+key,[controls],help('Geen geldige waarden voor deze selectie.')));return;}const lo=SL.quant(v,0),hi=SL.quant(v,1),width=(hi-lo||1)/20,bins=Array.from({length:20},(_,i)=>({lo:lo+i*width,n:0}));v.forEach(x=>bins[Math.min(19,Math.floor((x-lo)/width))].n++);const cv=h('canvas');c.append(Link.lab('Verdeling · '+key,[controls],h('div',{class:'kpis'},kpi('Waarden',v.length),kpi('Mediaan',f1(SL.median(v),2)),kpi('10–90%',f1(SL.quant(v,.1),2)+' – '+f1(SL.quant(v,.9),2))),cv));const p=plot(cv,{xr:[lo,hi===lo?lo+1:hi],yr:[0,Math.max(...bins.map(b=>b.n))/v.length*100*1.1],h:Link.height(280,1,130,false),xl:key,yl:'% van geldige waarden'});p.c.fillStyle=css('--s1');for(const b of bins)p.c.fillRect(p.X(b.lo),p.Y(b.n/v.length*100),Math.max(1,p.X(b.lo+width)-p.X(b.lo)-2),p.Y(0)-p.Y(b.n/v.length*100));
+ }
+ /* Phases taken out of the analysis by hand carry this mark, so one click can bring them back. */
+ const OUT='Uitgesloten in de grafiek';
+ function link(c,id){
+  const s=S(),out=Object.values(s.reviews).filter(r=>r.performance===false&&r.reason===OUT),again=()=>{WF.touch();A.ml={};openAnalysis(id);};
+  Link.mount(c,{full:id==='summary',phases:id==='summary'?WF.filteredPhases(filteredD().phases):phases(),channels:id==='xy'?[A.xst?.x,A.xst?.y]:id==='pivot'?[A.pvst?.value]:[],excluded:out.length,
+   exclude:ps=>{for(const p of ps){const range=SL.objectRange(A.D,p,'phase'),k=SL.reviewKey(range),old=s.reviews[k]||{...range,calibration:false,invalid:false};s.reviews[k]={...old,performance:false,reason:OUT,updated:Date.now()};}Link.state.picked.clear();again();},
+   restore:()=>{for(const r of out){r.performance=true;r.reason='';}again();}});
  }
  function prestart(){const c=pane('prestart'),D=A.D,filter=S().analysisFilter||{},range=S().selections.analysis,starts=SL.starts(D).filter(x=>(!filter.race||String(x.race)===filter.race)&&(!range||(iT(x.i)>=range.start&&iT(x.i)<range.end))&&SL.sampleMatches(D,x.i,{...filter,race:''}));c.append(help('De filters bepalen welke startschoten je ziet. De grafiek loopt van vijf minuten voor tot één minuut na het schot.'));if(!starts.length){c.append(help('Geen bruikbare startschoten in deze selectie. Voeg een startschot toe bij Events; minimaal 60 seconden data na het schot zijn nodig.'));return;}
   let index=starts.findIndex(x=>x.i===S().startIndex);if(index<0)index=0;const x=starts[index];c.append(card('Starts',table(['Race','Tijd','BSP bij schot','Target %','Laatste 20 s %','Eerste 30 s %','95% bereikt',''],starts.map(a=>['R'+a.race,tstr(iT(a.i)),f1(a.bsp,2),f1(a.pct),f1(a.pre),f1(a.post),fin(a.t95)?a.t95+' s':'Niet binnen 3 min',button('Analyseer start',()=>{S().startIndex=a.i;show('prestart');})]))));
   RaceTools.startLine(c,D,x);const cv=h('canvas'),lo=Math.max(D.i0,x.i-300),hi=Math.min(D.i1,x.i+60);c.append(card('Race '+x.race+' · bootsnelheid rond het startschot',cv,help('T=0 is het startschot. Zonder gelogde startlijngegevens doen we geen uitspraak over afstand tot de lijn of OCS.')));const vals=Array.from(D.ch.BSP.subarray(lo,hi)).filter(fin),p=plot(cv,{xr:[lo-x.i,hi-x.i],yr:[0,(SL.quant(vals,1)||1)*1.15],h:300,xl:'Seconden ten opzichte van het schot',yl:'BSP kn'});p.line(Array.from({length:hi-lo},(_,j)=>[lo+j-x.i,D.ch.BSP[lo+j]]),css('--s1'));p.c.strokeStyle=css('--s2');p.c.beginPath();p.c.moveTo(p.X(0),p.pt);p.c.lineTo(p.X(0),p.H-p.pb);p.c.stroke();
  }
- function tables(){const c=pane('summary'),ps=WF.filteredPhases(A.D.phases);c.append(card(ps.length+' fases in de gedeelde selectie',table(['Tijd','Race','Zeil','Boeg','Modus','BSP','TWS','TWA','VMG%'],ps.map(p=>[tstr(p.t),p.raceLeg,p.sails,p.tack,p.mode,f1(p.v.BSP,2),f1(p.v.TWS),f1(p.v.TWA),f1(p.v['VMG%'])])),button('Fases exporteren',()=>dl('SailLens-fases.csv',phasesCsv(ps)))));}
+ /* The linked table fills the screen here; the export carries every channel of a phase. */
+ function tables(){const c=pane('summary');c.append(bar(button('Fases exporteren',()=>dl('SailLens-fases.csv',phasesCsv(WF.filteredPhases(A.D.phases))))));}
  const safeColour=/^(rgba?\([\d.,\s%/]+\)|#[0-9a-f]{3,8})$/i;
- function sectionBlocks(section){const clone=section.cloneNode(true);clone.querySelectorAll('.bar,.noprint,button,input,select,textarea').forEach(n=>n.remove());const originals=[...section.querySelectorAll('canvas')];let canvas=0;const blocks=[];
-  for(const n of clone.querySelectorAll('h3,h4,p,table,canvas,.kpi')){if(n.closest('table')&&n.tagName!=='TABLE')continue;if(n.tagName==='CANVAS'){const source=originals[canvas++];if(source)blocks.push({type:'image',src:source.toDataURL('image/png'),...(source.dataset.chart?{chart:JSON.parse(source.dataset.chart)}:{})});}else if(n.tagName==='TABLE'){const rows=[...n.rows],styles=rows.map(r=>[...r.cells].map(c=>{const bg=c.style.backgroundColor;return (safeColour.test(bg)?bg:'')+(c.classList.contains('b')?'|b':'');})),block={type:'table',rows:rows.map(r=>[...r.cells].map(c=>c.textContent))};if(styles.some(r=>r.some(Boolean)))block.styles=styles;if(n.classList.contains('num'))block.num=true;blocks.push(block);}else blocks.push({type:/^H/.test(n.tagName)?'heading':'text',text:n.classList.contains('kpi')?[...n.children].map(x=>x.textContent).join(' · '):n.textContent});}
+ /* Charts that stand in a grid on the screen go to the report as that same grid, in one picture. */
+ function gridImage(grid){
+  const cs=[...grid.querySelectorAll('canvas:not(.over)')],cols=cs.length>1?2:1,w=Math.max(...cs.map(c=>c.width)),hs=[];cs.forEach((c,i)=>{const r=Math.floor(i/cols);hs[r]=Math.max(hs[r]||0,c.height);});
+  const out=h('canvas');out.width=w*cols;out.height=hs.reduce((a,b)=>a+b,0);const x=out.getContext('2d');x.fillStyle=css('--surface');x.fillRect(0,0,out.width,out.height);
+  cs.forEach((c,i)=>{const r=Math.floor(i/cols);x.drawImage(c,(i%cols)*w,hs.slice(0,r).reduce((a,b)=>a+b,0));});return out.toDataURL('image/png');
+ }
+ function sectionBlocks(section){const clone=section.cloneNode(true);clone.querySelectorAll('.bar,.noprint,button,input,select,textarea').forEach(n=>n.remove());const originals=[...section.querySelectorAll('canvas:not(.over)')];let canvas=0;const blocks=[];
+  for(const n of clone.querySelectorAll('h3,h4,p,table,canvas,.kpi')){if(n.closest('table')&&n.tagName!=='TABLE')continue;if(n.tagName==='CANVAS'){const source=originals[canvas++];const grid=source?.closest('.perf-grid');if(grid){if(grid.querySelector('canvas')===source)blocks.push({type:'image',src:gridImage(grid)});}else if(source)blocks.push({type:'image',src:source.toDataURL('image/png'),...(source.dataset.chart?{chart:JSON.parse(source.dataset.chart)}:{})});}else if(n.tagName==='TABLE'){const rows=[...n.rows],styles=rows.map(r=>[...r.cells].map(c=>{const bg=c.style.backgroundColor;return (safeColour.test(bg)?bg:'')+(c.classList.contains('b')?'|b':'');})),block={type:'table',rows:rows.map(r=>[...r.cells].map(c=>c.textContent))};if(styles.some(r=>r.some(Boolean)))block.styles=styles;if(n.classList.contains('num'))block.num=true;blocks.push(block);}else blocks.push({type:/^H/.test(n.tagName)?'heading':'text',text:n.classList.contains('kpi')?[...n.children].map(x=>x.textContent).join(' · '):n.textContent});}
   return blocks;
  }
  function captureBlocks(section){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');return {id:SL.uid(),at:Date.now(),note:'',version:latest().number,signature:latest().signature,filters:{},range:null,blocks:sectionBlocks(section).filter((b,i)=>i||b.type!=='heading')};}
  function capture(section,tab,index){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');const blocks=sectionBlocks(section);
   return {id:SL.uid(),at:Date.now(),title:section.querySelector('h3')?.textContent||TITLE[tab],note:'',tab,cardIndex:index,version:latest().number,signature:latest().signature,filters:SL.copy(S().analysisFilter||{}),range:SL.copy(S().selections.analysis),settings:SL.copy({...WF.snapshot().ui,viewport:S().viewport,view:A.view,cur:A.cur,distVariable:S().distVariable,distBasis:S().distBasis,dayChannels:S().dayChannels,plotVariable:S().plotVariable,startLines:S().startLines,startIndex:S().startIndex,slowThreshold:S().slowThreshold,selections:S().selections}),blocks};
  }
- function reportButtons(c){const sections=[...c.querySelectorAll('.card')].filter(n=>!n.parentElement.closest('.card')&&n.querySelector('h3')?.textContent!=='Selectie voor alle analyses');sections.forEach((section,index)=>{section.dataset.reportCard=String(index);section.append(button('Voeg toe aan rapport',safe(()=>{const item=capture(section,A.tab,index);(S().reportItems||=[]).push(item);WF.touch();chrome();banner('Toegevoegd aan rapport: '+item.title);}),false,{class:'report-add noprint'}));});}
+ function reportButtons(c){const sections=[...c.querySelectorAll('.card')].filter(n=>!n.parentElement.closest('.card')&&n.querySelector('h3')?.textContent!=='Selectie voor alle analyses');sections.forEach((section,index)=>{section.dataset.reportCard=String(index);section.append(button('Voeg toe aan rapport',safe(()=>{const item=inLight(()=>{const again=section.isConnected?section:document.querySelector(`#t-${A.tab} [data-report-card="${index}"]`);return {...capture(again,A.tab,index),beside:true};});(S().reportItems||=[]).push(item);WF.touch();chrome();noteFor(item);}),false,{class:'report-add noprint'}));});}
+ /* Reports are light, so a chart from the dark screen is drawn again in the light colours first. */
+ function inLight(run){
+  const root=document.documentElement;if(css('--surface')==='#ffffff')return run();
+  const theme=root.getAttribute('data-theme'),scroll=()=>$('#t-'+A.tab+' .lab-view')||$('.work main'),top=scroll()?.scrollTop||0;
+  try{root.setAttribute('data-theme','light');_css=null;show(A.tab);return run();}
+  finally{if(theme)root.setAttribute('data-theme',theme);else root.removeAttribute('data-theme');_css=null;show(A.tab);const box=scroll();if(box)box.scrollTop=top;}
+ }
+ /* Write the conclusion while the chart is still in view. */
+ function noteFor(item){
+  document.querySelector('.note-pop')?.remove();const text=h('textarea',{rows:3,'aria-label':'Conclusie bij '+item.title,placeholder:'Conclusie bij deze grafiek (mag ook later)',oninput:e=>{item.note=e.target.value;WF.touch();}}),close=()=>pop.remove();
+  const pop=h('div',{class:'note-pop noprint',role:'dialog','aria-label':'Toegevoegd aan rapport',onkeydown:e=>{if(e.key==='Escape'||e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.stopPropagation();close();}}},h('b',{},'Toegevoegd aan rapport: '+item.title),text,bar(button('Klaar',close,true),button('Naar rapport',()=>{close();show('report');}),button('Ongedaan maken',()=>{const items=S().reportItems,i=items.indexOf(item);if(i>=0)items.splice(i,1);WF.touch();chrome();close();})));
+  document.body.append(pop);text.focus({preventScroll:true});
+ }
  function renderBlocks(container,blocks){for(const b of blocks||[]){if(b.type==='image'&&/^data:image\/(png|jpeg);base64,/.test(b.src||''))container.append(h('img',{src:b.src,alt:'Vastgelegde grafiek',class:'report-image'}));else if(b.type==='table'&&Array.isArray(b.rows)){const cell=(v,style)=>{const [bg,bold]=String(style||'').split('|');return {t:v,s:safeColour.test(bg)?'background:'+bg:'',c:bold?'b':''};};container.append(table(b.rows[0]||[],b.rows.slice(1).map((r,i)=>b.styles?r.map((v,j)=>cell(v,b.styles[i+1]?.[j])):r),b.num?'num':''));}else if(['heading','text'].includes(b.type))container.append(h(b.type==='heading'?'h4':'p',{},b.text));}}
- function restoreSettings(item,exact=false){const settings=item.settings||{};S().analysisFilter=SL.copy(item.filters||{});S().selections.analysis=SL.copy(item.range||null);if(settings.selections)S().selections=SL.copy(settings.selections);for(const k of ['filt','cst','xst','st','fst','mnst','rst','est','pol','view','cur'])if(settings[k]!==undefined)A[k]=SL.copy(settings[k]);for(const k of ['distVariable','distBasis','dayChannels','plotVariable','startIndex','startLines','viewport','slowThreshold'])if(settings[k]!==undefined)S()[k]=SL.copy(settings[k]);else delete S()[k];A.ml={};}
+ function restoreSettings(item,exact=false){const settings=item.settings||{};S().analysisFilter=SL.copy(item.filters||{});S().selections.analysis=SL.copy(item.range||null);if(settings.selections)S().selections=SL.copy(settings.selections);for(const k of ['filt','cst','xst','st','fst','pvst','mnst','rst','est','pol','view','cur'])if(settings[k]!==undefined)A[k]=SL.copy(settings[k]);for(const k of ['distVariable','distBasis','dayChannels','plotVariable','startIndex','startLines','viewport','slowThreshold'])if(settings[k]!==undefined)S()[k]=SL.copy(settings[k]);else delete S()[k];A.ml={};}
  function reportState(item){const {history,...state}=SL.copy(item);return state;}
  function restoreReport(item){if(!item.history?.length)return;const previous=item.history.pop(),history=item.history;Object.assign(item,previous,{id:item.id,note:item.note,history});WF.touch();show('report');}
  /* Report items made before the screens were in Dutch still refer to their old title. */
@@ -8125,30 +8585,33 @@ const STUDIO=(()=>{
   const progress=()=>{const n=drafts().length;state.replaceChildren(h('span',{},h('b',{},n?(total-n)+' van '+total+' teksten nagekeken':'Alle teksten nagekeken'),n?' · concepten komen gemarkeerd in het bestand':''),...(n?[button('Naar volgende',next),button('Alles akkoord',()=>{drafts().forEach(i=>{i.noteState='checked';});again();})]:[]));};
   if(total){progress();c.append(state);}
   if(items.some(old)){const stale=dayItems.some(old);c.append(h('div',{class:'wf-notice noprint report-stale'},h('span',{},'De sessie is veranderd sinds dit rapport. De grafieken tonen nog het eerdere resultaat.'),...(stale?[button('Dagrapport vernieuwen',()=>DayReport.dialog())]:[])));}
-  c.append(report);
+  const outline=h('nav',{class:'report-outline noprint','aria-label':'Inhoud van het rapport'}),links=[];
+  c.append(h('div',{class:'report-desk'},outline,report));
   report.append(h('header',{class:'report-cover'},h('h1',{},cover.title),...cover.lines.filter(Boolean).map(t=>h('p',{},t)),...(dayItems.length?[help(dayText(dayItems[0]))]:[])));
   let chapter=null;const names=SL.chapters(items,cover.other);
   items.forEach((item,i)=>{
-   const name=names[i];if(name&&name!==chapter){report.append(h('h2',{class:'report-chapter'},name));}chapter=name;
+   const name=names[i];if(name&&name!==chapter){report.append(h('h2',{class:'report-chapter'},name));outline.append(h('b',{},name));}chapter=name;
+   const link=h('button',{type:'button',onclick:()=>sec.scrollIntoView({block:'start'})},h('span',{},item.title));links.push(link);outline.append(link);
    const sec=h('section',{class:'rsec studio-report-item','data-item':String(i)}),mark=h('span',{class:'draft-mark'},cover.draftLabel+' '),shown=h('span',{}),text=h('p',{class:'report-note'},mark,shown),tag=h('span',{class:'draft-tag'}),ok=button('Klopt',()=>{item.noteState='checked';WF.touch();sync();}),reset=button('Concept terugzetten',()=>{item.note=item.draftText;item.noteState='draft';note.value=item.note;WF.touch();sync();fit();});
    const note=h('textarea',{class:'note',rows:2,placeholder:'Conclusie en actiepunt','aria-label':'Toelichting bij '+item.title,oninput:e=>{item.note=e.target.value;item.noteState='checked';WF.touch();sync();fit();}});note.value=item.note||'';
    const fit=()=>{note.style.height='auto';if(note.scrollHeight)note.style.height=Math.min(420,note.scrollHeight+4)+'px';};
-   const sync=()=>{const draft=item.noteState==='draft';shown.textContent=item.note||'';mark.hidden=!draft;text.hidden=!item.note;tag.textContent=draft?'Concept, nakijken':item.draftText?'Nagekeken':'';tag.className='draft-tag'+(draft?' open':'');ok.hidden=!draft;reset.hidden=!item.draftText||item.note===item.draftText;sec.classList.toggle('is-draft',draft);progress();};
+   const sync=()=>{const draft=item.noteState==='draft';shown.textContent=item.note||'';mark.hidden=!draft;text.hidden=!item.note;tag.textContent=draft?'Concept, nakijken':item.draftText?'Nagekeken':'';tag.className='draft-tag'+(draft?' open':'');ok.hidden=!draft;reset.hidden=!item.draftText||item.note===item.draftText;sec.classList.toggle('is-draft',draft);link.dataset.state=draft?'draft':item.note?'done':'';link.title=draft?'Concepttekst, nog nakijken':item.note?'Tekst nagekeken':'Zonder tekst';progress();};
    const edit=h('div',{class:'report-note-edit noprint'},note,h('div',{class:'report-note-actions'},tag,ok,reset));
    const heading=h('h3',{},item.title);if(item.own){const name=h('input',{class:'noprint own-title','aria-label':'Titel van de tabel',oninput:e=>{item.title=e.target.value||'Tabel';heading.textContent=item.title;WF.touch();}});name.value=item.title;heading.classList.add('print-only');sec.append(name);}
-   sec.append(heading,...(item.day||item.own?[]:[help('Sessieversie '+item.version+' · '+(item.range?dstr(item.range.start)+' – '+dstr(item.range.end):'hele sessie')+Object.entries(item.filters||{}).filter(([,v])=>v).map(([k,v])=>' · '+k+' = '+v).join(''))]));
+   sec.append(heading,...(item.day||item.own?[]:[help('Sessieversie '+item.version+' · '+(item.range?dstr(item.range.start)+' – '+dstr(item.range.end):'hele sessie')+Object.entries(item.filters||{}).filter(([,v])=>v).map(e=>' · '+shownFilter(e)).join(''))]));
    ReportEdit.blocks(sec,item,renderBlocks,again);
-   sec.append(text,edit,h('details',{class:'report-tools noprint'},h('summary',{},'Onderdeel aanpassen'),bar(button('Omhoog',()=>{[items[i-1],items[i]]=[item,items[i-1]];again();},false,{disabled:i===0}),button('Omlaag',()=>{[items[i+1],items[i]]=[item,items[i+1]];again();},false,{disabled:i===items.length-1}),button('Vernieuwen met huidige sessieversie',safe(()=>refreshReport(item)),false,{disabled:!current()||!!item.own}),button('Vorige versie herstellen',()=>restoreReport(item),false,{disabled:!item.history?.length}),button('Verwijder onderdeel',()=>{(s.reportTrash||=[]).push(items.splice(i,1)[0]);again();}))));
+   sec.append(text,edit,h('details',{class:'report-tools noprint'},h('summary',{},'Onderdeel aanpassen'),bar(button('Omhoog',()=>{[items[i-1],items[i]]=[item,items[i-1]];again();},false,{disabled:i===0}),button('Omlaag',()=>{[items[i+1],items[i]]=[item,items[i+1]];again();},false,{disabled:i===items.length-1}),button('Vernieuwen met huidige sessieversie',safe(()=>inLight(()=>refreshReport(item))),false,{disabled:!current()||!!item.own}),button('Vorige versie herstellen',()=>restoreReport(item),false,{disabled:!item.history?.length}),button('Verwijder onderdeel',()=>{(s.reportTrash||=[]).push(items.splice(i,1)[0]);again();}))));
    report.append(sec);sync();requestAnimationFrame(fit);
   });
   versions(c);
+  if(window.IntersectionObserver){const seen=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){links.forEach(l=>l.removeAttribute('aria-current'));const l=links[+e.target.dataset.item];l?.setAttribute('aria-current','true');}},{root:$('.work main'),rootMargin:'-10% 0px -75% 0px'});report.querySelectorAll('[data-item]').forEach(n=>seen.observe(n));}
  }
  function versions(c){const s=S();if(s.analysisVersions?.length)c.append(h('div',{class:'noprint'},h('details',{class:'card'},h('summary',{},'Opgeslagen sessieversies'),table(['Versie','Opgeslagen','Fases','Kalibratieversie',''],s.analysisVersions.map(v=>[v.number,new Date(v.at).toLocaleString('nl-NL'),v.input.phaseBuild?.ranges?.length||0,v.input.calibrationHistory.length,button('Open als aparte sessie',safe(()=>WF.openVersion(v.number)))])))));}
  function init(){if(installing)return;installing=true;for(const [id,title]of [['pairreview','Kalibratieparen'],['daycharts','Tijdgrafieken'],['dist','Verdelingen'],['prestart','Prestart'],['replay','Replay']]){TITLE[id]=title;DAYONLY.add(id);if(!$('#t-'+id))$('#panes').append(h('div',{class:'tabpane',id:'t-'+id,hidden:''}));}
   R.replay=Replay.render;R.events=EventDesk.render;R.pairreview=pairs;R.daycharts=daycharts;R.dist=distributions;R.prestart=prestart;R.summary=tables;R.report=report;TITLE.review='Fases';TITLE.ml='Insights';TITLE.report='Rapport';TITLE.setup='Gegevens';
   const cal=R.cal;R.cal=()=>{cal();if(A.D&&S().calibrationStep==='Afronden')readiness($('#t-cal'));};
   const review=R.review;R.review=()=>{review();phaseControls();};
-  for(const [id]of modules){const render=R[id];R[id]=()=>{const full=A.D;if(!full)return;try{if(id!=='prestart')A.D=filteredD();if(id==='analysis')render(full);else render();}finally{A.D=full;}const c=$('#t-'+id);if(id==='analysis'&&!current())noteBlocked(c);else{analysisHeader(c);reportButtons(c);}};}
+  for(const [id]of modules){const render=R[id];R[id]=()=>{const full=A.D;if(!full)return;try{if(id!=='prestart')A.D=filteredD();if(id==='analysis')render(full);else render();}finally{A.D=full;}const c=$('#t-'+id);if(id==='analysis'&&!current())noteBlocked(c);else{analysisHeader(c);reportButtons(c);if(LABS.has(id)||id==='summary')link(c,id);}};}
  }
  return {init,route,chrome,publish,generate,setPhaseQuality,qualityText,captureBlocks,openAnalysis,blocked,current,pairs,report,capture,refreshReport,restoreReport};
 })();
@@ -8393,7 +8856,7 @@ const DayReport=(()=>{
  const failed=new Set();
  function auto(c){
   const s=S(),key=s&&s.id+'|'+(s.analysisVersions?.at(-1)?.number||0);
-  if(!A.D||!STUDIO.current()||s.dayReport||s.reportItems?.length||s.reportTrash?.length||failed.has(key)||!A.D.phases.some(p=>WF.phaseMatches(p)))return false;
+  if(!A.D||!STUDIO.current()||s.dayReport||s.reportItems?.some(i=>!i.beside)||s.reportTrash?.length||failed.has(key)||!A.D.phases.some(p=>WF.phaseMatches(p)))return false;
   c.append(h('p',{role:'status'},'Dagrapport wordt gemaakt…'));failed.add(key);
   setTimeout(()=>{if(S()!==s||A.tab!=='report')return failed.delete(key);try{run({});}catch(e){banner(e.message,true);}show('report');},30);return true;
  }
@@ -8503,8 +8966,8 @@ const ReportEdit=(()=>{
 'use strict';
 /* Season analysis: the graphs of a single day, over every day in the season. */
 const SeasonLab=(()=>{
- const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['polar','Polar'],['targets','Targets'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
- const state=A.slab={view:'overview',filter:{steady:true},polar:'day',perf:{mode:'Upwind',by:'Tack'},xy:{x:'abs_heel',y:'VMG%',mode:'Upwind',by:'Tack'},pol:{hide:{}}};
+ const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['pivot','Vergelijken'],['polar','Polar'],['targets','Targets'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
+ const state=A.slab={view:'overview',filter:{steady:true},polar:'day',perf:{mode:'Upwind',by:'Tack'},pivot:null,xy:{x:'abs_heel',y:'VMG%',mode:'Upwind',by:'Tack'},pol:{hide:{}}};
  const help=t=>h('p',{class:'muted'},t),redraw=()=>show('season'),uniq=a=>[...new Set(a)].sort();
  const activeDays=()=>A.S.days.filter(d=>!A.sOff.has(d.id));
  function open(view){state.view=view;show('season');}
@@ -8550,12 +9013,12 @@ const SeasonLab=(()=>{
   const st=state.perf,mode=st.mode,bys=['Tack','Sails','Day','TWS bin'],box=h('div'),ps=phases(mode);
   const modeSel=sel('season-mode',Object.keys(NAME),mode,v=>{st.mode=v;redraw();});[...modeSel.options].forEach(o=>o.textContent=NAME[o.value]);
   const by=sel('season-by',bys,st.by,v=>{st.by=v;redraw();});[...by.options].forEach((o,i)=>o.textContent=['Boeg','Zeilen','Dag','Windsterkte'][i]);
-  c.append(card('Snelheid en VMG ten opzichte van target',bar(field('Koers',modeSel),field('Kleur op',by)),bar(trendControls(redraw)),box));
+  c.append(Link.lab('Snelheid en VMG ten opzichte van target',[[field('Koers',modeSel),field('Kleur op',by)],trendControls(redraw)],box));
   if(ps.length<3||!ps.some(p=>fin(p.v['ΔVMG%'])))box.append(help(ps.length<3?'Te weinig fases op deze koers binnen de filters.':'Deze dagen hebben geen targets. Kies boven een polar.'));
   else{
-   const ci=catInfo(st.by);box.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),L[k]||(k==='Other'?'Overig':k)]).concat([[css('--muted'),'cirkel = BB'],[css('--muted'),'driehoek = SB','tri']])));
-   if(mode==='Reaching')blkXY(box,{ps,x:'absTWA',y:'BSPpol%',xl:'|TWA| (°)',yl:'BSP/polar',by:st.by,zero:100,h:340,ysuf:'%',names:L});
-   else for(const [y,notes,ysuf]of [['ΔBSP',['Sneller','Langzamer'],''],['ΔTWA',['Lager','Hoger'],'°'],['ΔVMG',['Beter','Slechter'],''],['ΔVMG%',['Beter','Slechter'],'%']])blkXY(box,{ps,x:'TWS',y,by:st.by,zero:0,notes,h:190,ysuf,names:L,xl:y==='ΔVMG%'?'TWS (kn)':''});
+   const ci=catInfo(st.by);box.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),L[k]||(k==='Other'?'Overig':k),k==='Stbd'?'tri':k==='Port'?'dot':'']).concat(st.by==='Tack'?[]:[[css('--muted'),'BB','dot'],[css('--muted'),'SB','tri']])));
+   if(mode==='Reaching')blkXY(box,{ps,x:'absTWA',y:'BSPpol%',xl:'|TWA| (°)',yl:'BSP/polar',by:st.by,zero:100,h:Link.height(340,1,130),ysuf:'%',names:L});
+   else{const grid=h('div',{class:'perf-grid'});box.append(grid);for(const [y,notes,ysuf]of [['ΔBSP',['Sneller','Langzamer'],''],['ΔTWA',['Lager','Hoger'],'°'],['ΔVMG',['Beter','Slechter'],''],['ΔVMG%',['Beter','Slechter'],'%']])blkXY(grid,{ps,x:'TWS',y,by:st.by,zero:0,notes,h:Link.height(190,2,130),ysuf,names:L,xl:/VMG/.test(y)?'TWS (kn)':''});}
    box.append(help('Elke stip is een fase. '+(mode==='Reaching'?'100% is polarsnelheid.':'De nullijn is de target.')));
   }
   perDay(c,s,ps,mode);
@@ -8574,14 +9037,13 @@ const SeasonLab=(()=>{
  function polar(c,s){
   const rows=s.model?s.model.rows:SL.learnPolar(s.ps,.7),st=state.pol,cv=h('canvas'),leg=h('div',{class:'legend noprint'}),hideAll=v=>{rows.forEach(r=>st.hide[r.tws]=v);draw();};
   if(!rows.length){c.append(card('Polar en gevaren fases',help('Te weinig fases voor een curve. Kies boven een polar of verruim de filters.')));return;}
-  c.append(card('Polar en gevaren fases',bar(h('button',{type:'button',onclick:()=>hideAll(false)},'Alles tonen'),h('button',{type:'button',onclick:()=>hideAll(true)},'Alles verbergen')),
-   help((s.chosen?s.chosen.name:'Curves geschat uit de fases zelf. Kies boven een polar om daarmee te vergelijken')+'. Cirkel is BB, driehoek is SB, vierkant is target. Klik op een windsnelheid om die te tonen of te verbergen.'),leg,h('div',{class:'season-polar'},cv)));
+  c.append(Link.lab('Polar en gevaren fases',[[h('button',{type:'button',onclick:()=>hideAll(false)},'Alles tonen'),h('button',{type:'button',onclick:()=>hideAll(true)},'Alles verbergen'),h('button',{type:'button',class:'primary',onclick:()=>open('targets')},'Targetvoorstel bekijken')],
+   help((s.chosen?s.chosen.name:'Curves geschat uit de fases zelf. Kies boven een polar om daarmee te vergelijken')+'. Cirkel is BB, driehoek is SB, vierkant is target. Klik op een windsnelheid om die te tonen of te verbergen.')],leg,h('div',{},cv)));
   // Start with the wind speeds that were sailed; the rest of the polar is one click away.
   const near=w=>rows.reduce((b,r)=>Math.abs(r.tws-w)<Math.abs(b-w)?r.tws:b,rows[0].tws),sailed=new Set(s.ps.map(p=>near(p.v.TWS)));
   for(const r of rows)st.hide[r.tws]??=!sailed.has(r.tws);
-  function draw(){const r=drawPolar(cv,{hide:st.hide,rows,ps:s.ps});leg.replaceChildren(...r.tw.map(w=>h('button',{type:'button',class:'lg'+(st.hide[w]?' off':''),'aria-pressed':String(!st.hide[w]),onclick:()=>{st.hide[w]=!st.hide[w];draw();}},h('i',{style:'background:'+r.col(w)}),'TWS '+w)));}
+  function draw(){const r=drawPolar(cv,{hide:st.hide,rows,ps:s.ps,h:Link.height(640,1,124)});Link.refresh(cv);leg.replaceChildren(...r.tw.map(w=>h('button',{type:'button',class:'lg'+(st.hide[w]?' off':''),'aria-pressed':String(!st.hide[w]),onclick:()=>{st.hide[w]=!st.hide[w];draw();}},h('i',{style:'background:'+r.col(w)}),'TWS '+w)));}
   draw();
-  c.append(bar(h('button',{type:'button',class:'primary',onclick:()=>open('targets')},'Targetvoorstel bekijken')));
  }
 
  /* ---- targets: what this boat sails, set against the polar it started with ---- */
@@ -8650,7 +9112,7 @@ const SeasonLab=(()=>{
  function render(overview){
   const c=pane('season'),empty=!A.SP.length;
   if(state.view==='overview'||empty){state.view='overview';overview();return;}
-  const s=selection();c.append(filters(s));
+  const s=selection(),linked=LABS.has(state.view),frame=$('#t-season');if(linked)c.before(filters(s));else c.append(filters(s));
   c.append(h('p',{id:'season-count'},h('strong',{},s.ps.length+' van '+s.total+' fases'),' · '+s.days.length+(s.days.length===1?' dag':' dagen')+(state.filter.boat?' · '+state.filter.boat:s.boats.length>1?' · alle boten samen':'')+' ',h('button',{type:'button',class:'mini noprint',disabled:!s.ps.length,onclick:()=>csv(s.ps)},'Fases als CSV')));
   const polarsUsed=SL.dayPolars(s.days);
   if(!s.chosen&&polarsUsed.mixed)c.append(h('p',{class:'wf-notice',id:'season-polar-note'},'Deze dagen zijn met verschillende polars berekend ('+polarsUsed.names.join(', ')+'). Percentages zijn dan niet vergelijkbaar tussen dagen. Kies bij Polar één polar voor alle dagen.'));
@@ -8659,9 +9121,11 @@ const SeasonLab=(()=>{
   scoped(s.ps,()=>{
    if(state.view==='perf')perf(c,s);
    else if(state.view==='polar')polar(c,s);
+   else if(state.view==='pivot')Pivot.render(c,state.pivot||={...Pivot.fresh(),by:'Day'},redraw);
    else if(state.view==='targets')targets(c,s);
    else xyView(c,state.xy,redraw,{filters:[],title:'XY-grafiek · seizoen',names:L});
    if(state.view==='xy')for(const [id,names]of [['xy-mode',{All:'Alle',Upwind:NAME.Upwind,Downwind:NAME.Downwind,Reaching:NAME.Reaching}],['xy-by',{Tack:'Boeg',Sails:'Zeilen','Race leg':'Rak',Mode:'Koers','TWS bin':'Windsterkte',Day:'Dag'}]])for(const o of $('#'+id).options)o.textContent=names[o.value]||o.textContent;
+   if(linked)Link.mount(frame,{phases:s.ps,channels:state.view==='xy'?[state.xy.x,state.xy.y]:state.view==='pivot'?[state.pivot.value]:[]});
   });
  }
  function init(){const overview=R.season;R.season=()=>render(overview);}
@@ -10108,6 +10572,7 @@ const DeskUI=(()=>{
     home:'M1 4h6l2 2h6v7H1zM2 3h4',boat:'M8 1v10m1-9 5 8H9M6 4l-4 6h4M1 12h14l-2 2H4z',
     search:'M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0zM10 10l4 4',
     rail:'M1.5 2.5h13v11h-13zM6 3v10',theme:'M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0M8 2v12',
+    pivot:'M2 4h9M2 8h6M2 12h11M13 2.5v3M10 6.5v3',menu:'M2 4h12M2 8h12M2 12h12',
     replay:'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M6.5 5l4.5 3-4.5 3z',
     clock:'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4v4l3 2',
     review:'M2 3v10M14 3v10M5 5h6M5 8h4M5 11h6',pairreview:'M1 3h5v10H1zM10 3h5v10h-5zM6 8h4',
@@ -10124,23 +10589,31 @@ const DeskUI=(()=>{
     svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('class','ui-icon');
     svg.setAttribute('aria-hidden','true');return svg;
   }
-  let commands=[],previewObserver,lastModule='perf',lastModuleSession=null;
+  let commands=[],previewObserver,switching=false;
+  const memory={get:k=>{try{return localStorage.getItem('saillens-'+k);}catch(e){return null;}},set:(k,v)=>{try{localStorage.setItem('saillens-'+k,v);}catch(e){/* storage unavailable */}}};
+  function fold(on){document.body.classList.toggle('side-folded',on);$('#side-fold').setAttribute('aria-expanded',String(!on));}
+  function drawer(on){document.body.classList.toggle('side-open',on);$('#side-open').setAttribute('aria-expanded',String(on));}
   function init(){
-    const tools=$('.session-tools');
-    tools.append(h('button',{id:'polar-control',type:'button',hidden:true,onclick:()=>Workbench.polarDialog()},icon('polar'),h('span'),h('small')),
-      h('button',{id:'session-files-open',type:'button','data-tab':'setup',onclick:()=>show('setup')},icon('setup'),h('span',{},'Gegevens')));
+    const tools=$('.session-tools'),toggle=()=>{const on=!document.body.classList.contains('side-folded');fold(on);memory.set('side',on?'folded':'');};
+    tools.append(h('button',{id:'polar-control',type:'button',hidden:true,onclick:()=>Workbench.polarDialog()},h('span'),h('small')),
+      h('button',{id:'session-files-open',type:'button',hidden:true,'data-tab':'setup',onclick:()=>show('setup')},h('span',{},'Gegevens')));
     $('#find-view').prepend(icon('search'));$('#find-view').onclick=search;
+    $('#side-fold').append(icon('rail'));$('#side-fold').onclick=toggle;fold(memory.get('side')==='folded');
+    $('#side-open').append(icon('menu'));$('#side-open').onclick=()=>drawer(!document.body.classList.contains('side-open'));
+    document.addEventListener('pointerdown',e=>{if(document.body.classList.contains('side-open')&&!e.target.closest('#side,#side-open'))drawer(false);});
     document.addEventListener('keydown',e=>{
       if(document.querySelector('dialog[open]')||$('.topbar').inert)return;
-      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search();}
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search();return;}
+      if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches?.('input,select,textarea,[contenteditable]'))return;
+      if(e.key==='[')toggle();
     });
   }
   function theme(value){
     const label='Thema: '+({auto:'systeem',light:'licht',dark:'donker'})[value];
-    $('#theme').replaceChildren(icon('theme'));$('#theme').title=label;$('#theme').setAttribute('aria-label',label);
+    $('#theme').replaceChildren(icon('theme'),h('span',{},label));$('#theme').title=label;$('#theme').setAttribute('aria-label',label);
   }
   function beforeShow(tab){
-    previewObserver?.disconnect();
+    previewObserver?.disconnect();drawer(false);document.querySelector('.note-pop')?.remove();
     if(A.tab!==tab)$('.work main').scrollTop=0;
   }
   function search(){
@@ -10163,39 +10636,46 @@ const DeskUI=(()=>{
     };
     PrepDesk.dialog('Ga naar',box);input.focus();
   }
-  /* Two levels. The top bar holds what goes beyond one day; the session bar follows the order of a debrief. */
+  /* Every screen is one click away, in the order of a debrief. */
   const GLOBAL=[['home','Sessies'],['season','Seizoen'],['boat','Boten']];
-  const ANALYSIS=[['Race',['prestart','man','wind']],['Snelheid',['perf','polar','sails','ml']],['Data',['daycharts','xy','dist','summary']]];
-  const STAGES=[
-    {id:'analysis',label:'Overzicht',tabs:['analysis']},
-    {id:'replay',label:'Replay',tabs:['replay','events','review']},
-    {id:'perf',label:'Analyse',tabs:ANALYSIS.flatMap(([,ids])=>ids)},
-    {id:'cal',label:'Kalibratie',tabs:['cal','pairreview']},
-    {id:'report',label:'Rapport',tabs:['report']}];
-  const SUBNAME={replay:'Kaart en grafieken',cal:'Correcties'};
+  const GROUPS=[
+    ['Sessie',['analysis','replay','events','review']],
+    ['Prestatie',['perf','pivot','xy','polar','sails']],
+    ['Race',['prestart','man','wind']],
+    ['Data',['summary','daycharts','dist','ml']],
+    ['Kalibratie',['cal','pairreview']],
+    ['Uitvoer',['report']]];
+  const NAME={cal:'Correcties',xy:'XY & correlaties'};
+  async function change(id){
+    if(switching||!id||id===WF.session?.id)return;switching=true;const tab=A.tab,home=['home','boat','season'].includes(tab);
+    try{await WF.open(id);if(!home&&A.D&&A.tab==='analysis'&&tab!=='analysis')await STUDIO.openAnalysis(tab);}
+    catch(e){$('#session-pick').replaceChildren(picker(WF.session));banner(e.message,true);}finally{switching=false;}
+  }
+  function picker(s){
+    const list=(WF.library?.sessions||[]).slice().sort((a,b)=>(b.start??b.created)-(a.start??a.created));
+    if(!list.some(x=>x.id===s.id))list.unshift({id:s.id,name:s.name});
+    const el=h('select',{id:'session-select','aria-label':'Geopende sessie',title:'Naar een andere dag, op hetzelfde scherm',onchange:e=>change(e.target.value)},list.map(x=>h('option',{value:x.id,selected:x.id===s.id?'':null},x.id===s.id?s.name:x.name)));
+    return el;
+  }
   function chrome(prep,modules,openAnalysis){
     const s=WF.session,tab=A.tab,labels=new Map([...GLOBAL,['report','Rapport'],...prep,...modules]);
     const analytical=new Set(modules.map(([id])=>id)),isGlobal=GLOBAL.some(([id])=>id===tab);
     const go=id=>()=>analytical.has(id)?openAnalysis(id):show(id);
     const enabled=id=>GLOBAL.some(([k])=>id===k)||!!s&&(id==='setup'||!!A.D);
-    if(lastModuleSession!==s?.id){lastModuleSession=s?.id;lastModule='perf';}
-    if(STAGES[2].tabs.includes(tab))lastModule=tab;
     commands=[...GLOBAL,['analysis','Overzicht'],...prep,['report','Rapport'],...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)])
       .concat((A.SP.length?SeasonLab.VIEWS.slice(1):[]).map(([id,label])=>['season','Seizoen · '+label,()=>SeasonLab.open(id)]));
     $('#scope').hidden=true;$('#title').textContent=labels.get(tab)||TITLE[tab];
     document.title=(isGlobal||!s?labels.get(tab):s.name+' · '+labels.get(tab))+' – SailLens';
-    const link=(id,label,on,current)=>h('button',{type:'button','data-tab':id,'aria-current':current,disabled:!enabled(id),onclick:on},label);
-    $('#wf-flow').replaceChildren(...GLOBAL.map(([id,label])=>link(id,label,go(id),id===tab?'page':null)));
+    const link=(id,label)=>h('button',{type:'button','data-tab':id,title:label,'aria-current':id===tab?'page':null,disabled:!enabled(id),onclick:go(id)},icon(id),h('span',{},label));
+    const views=$('#analysis-tools');
+    $('#wf-flow').replaceChildren(...GLOBAL.map(([id,label])=>link(id,label)));
 
-    // The open session stays one click away from the pages above it.
-    $('#session-bar').hidden=!s||isGlobal;
-    if(s&&isGlobal)$('#wf-flow').append(h('button',{type:'button',class:'back-to-session',title:'Terug naar '+s.name,onclick:()=>A.D?openAnalysis('analysis'):show('setup')},icon('replay'),h('span',{},s.name)));
-    const stage=STAGES.find(x=>x.tabs.includes(tab));
-    $('#session-nav').replaceChildren(...STAGES.map(x=>{
-      const count=x.id==='report'&&s?.reportItems?.length,b=link(x.id,x.label,go(x.id==='perf'?lastModule:x.id),x===stage?(x.tabs.length>1&&tab!==x.id?'location':'page'):null);
-      b.dataset.stage=x.id;if(count)b.append(h('small',{},count));return b;
-    }));
-    $('#session-files-open').setAttribute('aria-current',tab==='setup'?'page':'false');
+    // The session keeps its place in the menu while you look at the season or another boat.
+    $('#session-bar').hidden=$('.session-tools').hidden=!s||isGlobal;$('#session-nav').hidden=!s;
+    $('#session-nav').replaceChildren(...(s?GROUPS.map(([name,ids],i)=>h('div',{role:'group','aria-label':name},h('b',{title:i?null:s.name},i?name:s.name),ids.map(id=>{
+      const b=link(id,NAME[id]||labels.get(id)),count=id==='report'&&s.reportItems?.length;if(count)b.append(h('small',{},count));return b;}))):[]));
+    if(s){const focused=document.activeElement?.id==='session-select',pick=picker(s);$('#session-pick').replaceChildren(pick);if(focused)pick.focus();}
+    const files=$('#session-files-open');files.hidden=!s;files.setAttribute('aria-current',tab==='setup'?'page':'false');
     $('#session-time').textContent=A.D?[s?.profile.name,dstr(iT(A.D.i0)).slice(0,10),dur(A.D.i1-A.D.i0)].filter(Boolean).join(' · '):s?.profile.name||'';
     const ref=$('#polar-control');ref.hidden=!s;
     if(s){
@@ -10203,19 +10683,10 @@ const DeskUI=(()=>{
       ref.querySelector('span').textContent='Polar';ref.querySelector('small').textContent=label;
       ref.title='Polar & targets · '+label;ref.setAttribute('aria-label',ref.title);
     }
-
-    let tools=$('#analysis-tools');
-    if(!tools){tools=h('nav',{id:'analysis-tools',class:'noprint','aria-label':'Weergaven'});$('#session-bar').after(tools);}
-    tools.replaceChildren();
-    const part=(name,buttons)=>tools.append(h('div',{role:'group','aria-label':name},buttons));
-    if(tab==='season'&&A.SP.length)part('Seizoen',SeasonLab.VIEWS.map(([id,label])=>h('button',{type:'button','data-view':id,'aria-current':SeasonLab.state.view===id?'page':null,onclick:()=>SeasonLab.open(id)},label)));
-    else if(s&&stage?.tabs.length>1){
-      const groups=stage.id==='perf'?ANALYSIS:[[stage.label,stage.tabs]];
-      for(const [name,ids] of groups)part(name,ids.map(id=>link(id,SUBNAME[id]||labels.get(id),go(id),id===tab?'page':null)));
-    }
-    tools.hidden=!tools.children.length;
-    tools.querySelector('[aria-current]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
-    $('#session-nav [aria-current]')?.scrollIntoView?.({inline:'nearest',block:'nearest'});
+    const seasonal=tab==='season'&&A.SP.length>0;views.hidden=!seasonal;
+    views.replaceChildren(...(seasonal?SeasonLab.VIEWS.map(([id,label])=>h('button',{type:'button','data-view':id,'aria-current':SeasonLab.state.view===id?'page':null,onclick:()=>SeasonLab.open(id)},label)):[]));
+    if(seasonal)$('#wf-flow [data-tab=season]').after(views);else $('#wf-flow').after(views);
+    $('#side [aria-current]')?.scrollIntoView?.({block:'nearest'});
   }
   function observe(el,draw){
     draw();

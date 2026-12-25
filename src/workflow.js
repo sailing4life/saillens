@@ -76,7 +76,7 @@ const WF = (() => {
     const s = { ...session, raw: A.raw, events: A.events, polar: A.polar ? { rows: A.polar.rows, src: A.polar.src } : null, chart: A.chart,
       cfg: A.cfg, calib: A.calib || SL.CAL0, files: A.files, cur: A.cur, view: A.view,
       tab: ['home', 'boat', 'season'].includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
-      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
+      ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, pvst: A.pvst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey }, updated: Date.now() };
     if(s.manoeuvrePairs)s.manoeuvrePairs=Object.fromEntries(Object.entries(s.manoeuvrePairs).filter(([,p])=>
       !pairPreviews.has(p)||pairPreviews.get(p)!==JSON.stringify(p)));
     return clone ? structuredClone(s) : s;
@@ -139,8 +139,8 @@ const WF = (() => {
     session = s;
     Object.assign(A, { raw: s.raw, events: s.events, polar: s.polar ? SL.makePolar(s.polar.rows, s.polar.src) : null, chart: s.chart || SL.newChart(), cfg: s.cfg,
       calib: s.calib, files: s.files, cur: s.cur || 0, view: s.view || { z: 1, x: 0, y: 0 }, D: D || null, demo: !!s.demo, scope: 'day', ml: {}, evDirty: false,
-      filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
-    for (const k of ['filt', 'cst', 'xst', 'st', 'fst', 'mnst', 'rst', 'est', 'pol']) if (s.ui?.[k]) A[k] = s.ui[k];
+      filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, pvst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
+    for (const k of ['filt', 'cst', 'xst', 'st', 'fst', 'pvst', 'mnst', 'rst', 'est', 'pol']) if (s.ui?.[k]) A[k] = s.ui[k];
     analysisMode = s.ui?.analysisMode || 'Overzicht'; reviewMode = s.ui?.reviewMode || 'Fases'; mobileView = s.ui?.mobileView || 'Beide'; selectedKey = s.ui?.selectedKey || null;
     if (switched) savedContent = contentKey(snapshot(false), boat());
   }
@@ -259,8 +259,8 @@ const WF = (() => {
   function filteredPhases(ps, purpose = 'performance') {
     if (!session || season()) return ps;
     if (purpose === 'calibration') return SL.calibrationReferences(A.D,session).phases;
-    const r = session.selections.analysis, {mode,...filters}=session.analysisFilter||{};
-    return ps.filter(p => phaseMatches(p) && (!mode||p.mode===mode) && SL.sampleMatches(A.D,p.i,filters) && SL.performanceAllowed({ start: p.t, end: iT(p.i1) }, session.reviews) && (!r || (p.t >= r.start && iT(p.i1) <= r.end)));
+    const r = session.selections.analysis, {mode,twsMin,twsMax,...filters}=session.analysisFilter||{};
+    return ps.filter(p => phaseMatches(p) && (!mode||p.mode===mode) && (!twsMin||p.v.TWS>=+twsMin) && (!twsMax||p.v.TWS<=+twsMax) && SL.sampleMatches(A.D,p.i,filters) && SL.performanceAllowed({ start: p.t, end: iT(p.i1) }, session.reviews) && (!r || (p.t >= r.start && iT(p.i1) <= r.end)));
   }
   function objects(D = A.D) {
     if (!D) return [];
@@ -1188,20 +1188,21 @@ const WF = (() => {
       kpi('Wind', f1(windPhases.length ? SL.mean(windPhases) : wind, 1), ' kn', windPhases.length ? f1(SL.quant(windPhases, .05), 0) + ' tot ' + f1(SL.quant(windPhases, .95), 0) + ' kn' : ''),
       kpi('Tacks', tacks, '', lost(tackLoss)), kpi('Gijpen', gybes, '', lost(gybeLoss)), kpi('Vaartijd', dur(stats.valid).slice(0, 5), ' uur', stats.target ? f1(stats.percent, 0) + '% onder ' + threshold + '% polar' : '')));
     // What is missing decides what can be trusted; say it before the numbers are read.
+    c.querySelector('.kpis').append(h('div', { class: 'kpi-action noprint' }, btn('Dagrapport maken', () => DayReport.dialog(), true)));
     const todo = [];
     if (!A.events?.events?.length) todo.push(['Geen events: races, rakken en zeilen ontbreken.', 'Events toevoegen', () => show('events')]);
     if (!stats.target) todo.push(['Geen polar: percentages en targets ontbreken.', 'Polar toevoegen', () => Workbench.polarDialog()]);
     if (A.D.warn?.length) todo.push([A.D.warn.join(' '), 'Naar Gegevens', () => show('setup')]);
     if (todo.length) c.append(h('section', { class: 'card todo' }, todo.map(([text, label, go]) => h('div', {}, h('span', {}, text), btn(label, go)))));
     const track = h('canvas', { 'aria-label': 'Track van de sessie, gekleurd op bootsnelheid' }), trackBox = h('div', { class: 'track-box' }, track);
-    const trackCard = card('Track', help('Donkerder is sneller.'), trackBox, bar(btn('Afspelen in Replay', () => show('replay'), true))); trackCard.classList.add('overview-track');
-    c.append(h('div', { class: 'overview-main' }, trackCard, Workbench.legOverview(comparisonData, A.D, session, threshold)));
-    timePanel(c, false);
-    c.append(card('Waar ging snelheid verloren', stats.target ? help(`${dur(stats.slow)} onder ${threshold}% van de polar: ${dur(stats.manoeuvre)} rond manoeuvres en ${dur(stats.straight)} rechtuit.`) : help('Voeg een polar toe om te zien waar je onder de polarsnelheid voer.'),
+    const trackCard = card('Track', trackBox); trackCard.classList.add('overview-track');
+    const right = h('div', { class: 'overview-right' }, Workbench.legOverview(comparisonData, A.D, session, threshold)); c.append(h('div', { class: 'overview-main' }, trackCard, right));
+    timePanel(right, false);
+    const more = h('div', { class: 'overview-more' }); c.append(more); more.append(card('Waar ging snelheid verloren', stats.target ? help(`${dur(stats.slow)} onder ${threshold}% van de polar: ${dur(stats.manoeuvre)} rond manoeuvres en ${dur(stats.straight)} rechtuit.`) : help('Voeg een polar toe om te zien waar je onder de polarsnelheid voer.'),
       table(['Langzaam tijdvak', 'Duur', ''], stats.slowRanges.filter(x => x.seconds >= 10).sort((a, b) => b.seconds - a.seconds).slice(0, 8).map(r => [tstr(r.start) + ' – ' + tstr(r.end), dur(r.seconds), btn('Onderzoek', () => RaceTools.compareSlow(r))])),
       h('details', {}, h('summary', {}, 'Drempel en berekening'), bar(field('Drempel polar %', h('input', { type: 'number', min: 1, max: 150, value: threshold, onchange: e => { session.slowThreshold = Math.max(1, Math.min(150, +e.target.value || 95)); show('analysis'); } }))),
         help(`BSP gedeeld door polarsnelheid. Telt alle geldige vaartijd met een polar of gelogde target, ook buiten de stabiele fases. Vaartijd: race actief, of TWS ≥ 2 kn, |TWA| ≥ 25° en BSP ≥ 0,2 kn. Manoeuvre: ${A.cfg.manBefore} s ervoor tot ${A.cfg.manAfter} s erna. Zonder target: ${dur(stats.unknown)}. Ongeldig: ${stats.invalid} s, buiten performance gehouden: ${stats.excluded} s. Polarbron: ${A.D.polarSrc}.`))));
-    comparison(c, comparisonData); notes(c); c.append(bar(btn('Dagrapport maken', () => DayReport.dialog(), true)));
+    comparison(more, comparisonData); notes(more);
     const data = A.D;
     const resize = () => { const w = trackBox.clientWidth || 600, H = trackBox.clientHeight || 340; drawMap(track, { data, v: 'BSP', w, h: H, bar: H > 0 && w > 700 }); };
     resize(); if (window.ResizeObserver) { overviewObserver?.disconnect(); overviewObserver = new ResizeObserver(() => { if (A.tab === 'analysis' && track.isConnected) resize(); }); overviewObserver.observe(trackBox); }

@@ -48,15 +48,15 @@ const seed=`(()=>{const d=SL.demo(),D=SL.analyse(d.raw,{events:d.events,polar:d.
 test('season graphs work without a loaded log, follow their filters and leave the day alone',async()=>{
  const a=await app();try{
   const per=a.run(seed);assert.equal(a.run('A.D'),null);
-  const tabs=()=>[...a.w.document.querySelectorAll('#analysis-tools button')];assert.equal(tabs().length,5);
-  for(const [i,sel]of [[1,'#t-season canvas'],[2,'.season-polar canvas'],[3,'.target-table'],[4,'.corr']]){tabs()[i].click();assert.ok(a.$(sel),sel);assert.equal(tabs()[i].getAttribute('aria-current'),'page');assert.equal(a.run('A.scope'),'day');assert.equal(a.run('A.SP.length'),per*3);}
+  const tabs=()=>[...a.w.document.querySelectorAll('#analysis-tools button')];assert.equal(tabs().length,6);
+  for(const [i,sel]of [[1,'#t-season canvas'],[2,'.pivot-table tbody tr'],[3,'#t-season .lab canvas'],[4,'.target-table'],[5,'.corr']]){tabs()[i].click();assert.ok(a.$(sel),sel);assert.equal(tabs()[i].getAttribute('aria-current'),'page');assert.equal(a.run('A.scope'),'day');assert.equal(a.run('A.SP.length'),per*3);}
   tabs()[1].click();assert.equal(a.$('#season-boat').value,'Twee','boats are not mixed by default');
   a.pick('#season-boat','Een');const shown=()=>Number(a.$('#season-count strong').textContent.split(' ')[0]);const both=shown();assert.ok(both>0&&both<=per*2);
   assert.ok(a.$('#season-polar-note'),'different polars are pointed out');
   const dayRows=()=>a.$('#t-season tr.click');dayRows().click();assert.equal(a.run('SeasonLab.state.filter.from'),a.run('SeasonLab.state.filter.to'));assert.ok(shown()<both);assert.equal(a.$('#season-polar-note'),null);
   assert.ok(a.$('#season-polar').options.length>=2);a.pick('#season-polar','0');assert.notEqual(a.run('SeasonLab.state.polar'),'day');
   a.pick('#season-twsMin','99');assert.equal(shown(),0);assert.match(a.$('#t-season').textContent,/Geen fases binnen deze filters/);
-  tabs()[4].click();a.run("SeasonLab.state.filter={steady:true};show('season')");a.pick('#xy-by','Day');a.pick('#xy-mode','Downwind');assert.ok(a.$('#t-season canvas'));
+  tabs()[5].click();a.run("SeasonLab.state.filter={steady:true};show('season')");a.pick('#xy-by','Day');a.pick('#xy-mode','Downwind');assert.ok(a.$('#t-season canvas'));
   assert.equal(a.run('A.xst'),undefined,'season settings are separate from the day graph');
   tabs()[0].click();assert.match(a.$('#t-season').textContent,/Seizoensbestand/);
   a.run("A.S=SL.newSeason();SeasonLab.state.view='xy';seasonChanged(false);show('season')");assert.match(a.$('#t-season').textContent,/Seizoensbestand/);assert.ok(a.$('#analysis-tools').hidden);

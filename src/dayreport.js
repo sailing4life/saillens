@@ -238,7 +238,7 @@ const DayReport=(()=>{
  const failed=new Set();
  function auto(c){
   const s=S(),key=s&&s.id+'|'+(s.analysisVersions?.at(-1)?.number||0);
-  if(!A.D||!STUDIO.current()||s.dayReport||s.reportItems?.length||s.reportTrash?.length||failed.has(key)||!A.D.phases.some(p=>WF.phaseMatches(p)))return false;
+  if(!A.D||!STUDIO.current()||s.dayReport||s.reportItems?.some(i=>!i.beside)||s.reportTrash?.length||failed.has(key)||!A.D.phases.some(p=>WF.phaseMatches(p)))return false;
   c.append(h('p',{role:'status'},'Dagrapport wordt gemaakt…'));failed.add(key);
   setTimeout(()=>{if(S()!==s||A.tab!=='report')return failed.delete(key);try{run({});}catch(e){banner(e.message,true);}show('report');},30);return true;
  }

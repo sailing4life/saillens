@@ -310,10 +310,11 @@ async function boot() {
   window.addEventListener('beforeunload', e => { if (WF.dirty || A.sDirty) { e.preventDefault(); e.returnValue = ''; } });
   // The replay, preview and time panels resize their own canvases in place.
   const work=$('.work'),selfSizing=new Set(['home','setup','boat','report','events','review','pairreview','replay','analysis']);
-  let rt,lastWidth=work.clientWidth;
+  let rt,lastWidth=work.clientWidth,lastHeight=work.clientHeight;
   function fitCharts(){
-    if(lastWidth===work.clientWidth)return;
-    lastWidth=work.clientWidth;
+    const taller=LABS.has(A.tab)||A.tab==='season'?Math.abs(lastHeight-work.clientHeight)>8:false;
+    if(lastWidth===work.clientWidth&&!taller)return;
+    lastWidth=work.clientWidth;lastHeight=work.clientHeight;
     clearTimeout(rt);
     const tab=A.tab;
     if(!tab||selfSizing.has(tab))return;

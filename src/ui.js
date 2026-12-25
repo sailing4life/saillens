@@ -39,7 +39,7 @@ function catInfo(by) {
   const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 7).sort();
   return { all: top.concat(all.length > 7 ? ['Other'] : []), key: p => top.includes(key(p)) ? key(p) : 'Other', col: k => k === 'Other' ? css('--muted') : SER(top.indexOf(k)) };
 }
-function legend(items) { return h('div', { class: 'legend' }, items.map(([c, t, shape]) => h('span', {}, h('i', { class: shape === 'tri' ? 'tri' : '', style: shape === 'tri' ? 'border-bottom-color:' + c : 'background:' + c }), t))); }
+function legend(items) { return h('div', { class: 'legend' }, items.map(([c, t, shape]) => h('span', {}, h('i', { class: shape || '', style: shape === 'tri' ? 'border-bottom-color:' + c : 'background:' + c }), t))); }
 
 /* ---- canvas plot ---- */
 function ticks(lo, hi, n) { const sp = (hi - lo) || 1, st0 = Math.pow(10, Math.floor(Math.log10(sp / n))), e = sp / n / st0, st = st0 * (e >= 5 ? 5 : e >= 2 ? 2 : 1), out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-6; v += st) out.push(Math.abs(v) < st * 1e-6 ? 0 : v); return { out, dec: Math.max(0, -Math.floor(Math.log10(st) + 1e-9)) }; }
@@ -70,7 +70,7 @@ const tipEl = h('div', { class: 'tip', hidden: '' });
 function initTips() {
   document.body.append(tipEl);
   document.addEventListener('mousemove', e => { const cv = e.target; if (!(cv instanceof HTMLCanvasElement) || !cv._hits || !cv._hits.length) { tipEl.hidden = true; return; } const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let b = null, bd = 196; for (const p of cv._hits) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; b = p; } } if (!b) { tipEl.hidden = true; cv._hot = null; return; } cv._hot = b; tipEl.textContent = String(b[2]).replace(/<br\s*\/?>/gi, " · ").replace(/<[^>]*>/g, ""); tipEl.hidden = false; const tw = tipEl.offsetWidth; tipEl.style.left = Math.min(window.innerWidth - tw - 8, e.clientX + 14) + 'px'; tipEl.style.top = (e.clientY + 14) + 'px'; });
-  document.addEventListener('click', e => { const cv = e.target; if (cv instanceof HTMLCanvasElement && cv._hot && cv._hot[3] && cv._hot[3].i != null) { A.cur = cv._hot[3].i; show('chart'); } });
+  document.addEventListener('click', e => { const cv = e.target; if (cv instanceof HTMLCanvasElement && cv._hot && !cv._phases && cv._hot[3] && cv._hot[3].i != null) { A.cur = cv._hot[3].i; show('chart'); } });
 }
 const ptip = (p, extra) => `<b>${ptime(p)}</b> ${p.mode} · ${p.tack} · ${p.sails}${p.race ? ' · ' + p.raceLeg : ''}<br>TWS ${f1(p.v.TWS)} · TWA ${f1(Math.abs(p.v.TWA))} · BSP ${f1(p.v.BSP, 2)} · pol ${f1(p.v['BSPpol%'])}%${extra ? '<br>' + extra : ''}`;
 
@@ -83,7 +83,9 @@ function table(head, rows, cls) {
 const heat = (v, sc) => fin(v) ? 'background:' + alpha(sc.col(v), 0.55) : '';
 /* Stored option values stay as they are; only the visible label is translated. */
 const OPT = { '': 'Alle', All: 'Alle', None: 'Geen', 'Local (smooth)': 'Vloeiend', 'Local (tight)': 'Vloeiend, strak', 'Robust local': 'Vloeiend, robuust', 'Straight line': 'Rechte lijn', 'Curve (quadratic)': 'Kromme lijn', 'Binned median': 'Mediaan per blok', seconds: 'Seconden', phases: 'Fases', Gybe: 'Gijp', Sails: 'Zeilen', 'Race leg': 'Rak', Day: 'Dag', Mode: 'Vaarmodus', Tack: 'Boeg', 'TWS bin': 'Windband', Racing: 'Alleen races', 'Move points': 'Punten verplaatsen', 'Paint cells': 'Cellen kleuren', '(erase)': '(wissen)' };
-const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, Object.hasOwn(OPT, o) ? OPT[o] : o))); return s; };
+/* Channel names as people read them; the bars mean the size without the side. */
+const CH = { absTWA: '|TWA|', absAWA: '|AWA|', abs_heel: '|Heel|', abs_rudder: '|Rudder|', Heel_norm: 'Heel (per boeg)', Rudder_norm: 'Rudder (per boeg)', 'BSPpol%': 'Polar %', 'BSP_trg%': 'BSP %', 'VMG%': 'VMG %', 'ΔVMG%': 'ΔVMG %' }, chName = k => Object.hasOwn(CH, k) ? CH[k] : k;
+const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, Object.hasOwn(OPT, o) ? OPT[o] : chName(o)))); return s; };
 const field = (lab, ctl) => h('label', { class: 'field' + (ctl && ctl.type === 'checkbox' ? ' check' : '') }, h('span', {}, lab), ctl);
 
 /* ---- phase filtering ---- */
@@ -92,8 +94,10 @@ function filterBar(redraw) {
   // Avoid a second tack/sail selector below the shared analysis filters.
   // Keep old local filters visible until the user resets them.
   if(!season()&&WF.session&&!A.filt.tack&&!A.filt.sails){
+    // The shared filters choose the leg; only a leg saved by an older version still shows here.
+    if(!A.filt.leg)return [];
     const legs=[...new Set(pool().map(p=>p.raceLeg).filter(v=>v&&v!=='-'))];
-    if(A.filt.leg&&!legs.includes(A.filt.leg)&&A.filt.leg!=='Racing')legs.push(A.filt.leg);
+    if(!legs.includes(A.filt.leg)&&A.filt.leg!=='Racing')legs.push(A.filt.leg);
     const input=sel('f-leg',['','Racing',...legs],A.filt.leg,v=>{A.filt.leg=v;redraw();});
     input.options[0].textContent='Alle';input.options[1].textContent='Alleen races';
     return [field('Rak',input)];
@@ -170,8 +174,8 @@ function blkXY(c, o) {
   const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Te weinig fases voor ${o.y} tegen ${o.x}.`)); return null; }
   const cvS = o.cvar && hasVar(o.cvar) ? scale(o.cvar, pts.map(p => p.v[o.cvar])) : null, ci = cvS ? { all: ['All'], key: () => 'All', col: () => css('--ink') } : catInfo(o.by || 'Tack');
   const xs = pts.map(gx), ys = pts.map(gy), q = (a, f) => SL.quant(a, f), xr = [q(xs, 0.005), q(xs, 0.995)], yr0 = [q(ys, 0.01), q(ys, 0.99)], pd = (yr0[1] - yr0[0]) * 0.08 || 1, yr = [yr0[0] - pd, yr0[1] + pd], px = (xr[1] - xr[0]) * 0.03 || 1;
-  const cv = h('canvas'); c.append(h('div', {}, cv));
-  const xl = (o.xl || o.x) + sfx, yl = (o.yl || o.y) + sfx, p = plot(cv, { xr: [xr[0] - px, xr[1] + px], yr, xl, yl, title: o.title, h: o.h || 300, ysuf: o.ysuf });
+  const cv = h('canvas'); cv._phases = pts; c.append(h('div', {}, cv));
+  const xl = (o.xl || chName(o.x)) + sfx, yl = (o.yl || chName(o.y)) + sfx, p = plot(cv, { xr: [xr[0] - px, xr[1] + px], yr, xl, yl, title: o.title, h: o.h || 300, ysuf: o.ysuf });
   if (o.zero != null && !sfx) p.zero(o.zero); if (o.notes) { p.note(o.notes[0], true); p.note(o.notes[1], false); }
   const sel = pts.filter(inSel), trends = [], lab = filt ? `${T.fvar} ≥ ${T.fmin}` : '';
   if (T.type !== 'None' && o.trend !== false) for (const k of ci.all) { const g = sel.filter(pt => ci.key(pt) === k); if (g.length < 6) continue; const gxs = g.map(gx), gys = g.map(gy), col = ci.col(k), l = SL.fitTrend(gxs, gys, T.type, 30); if (!l.length) continue;
@@ -182,13 +186,16 @@ function blkXY(c, o) {
   if (cvS) { const x = p.c, lw = 110, lx = p.W - p.pr - lw - 8, ly = p.pt + 6; x.fillStyle = alpha(css('--surface'), 0.85); x.fillRect(lx - 6, ly - 4, lw + 12, 36); for (let i = 0; i < lw; i++) { x.fillStyle = cvS.col(cvS.lo + i / lw * (cvS.hi - cvS.lo)); x.fillRect(lx + i, ly + 12, 1.5, 8); } x.fillStyle = css('--ink'); x.font = '600 10px ' + css('--font'); x.textAlign = 'left'; x.textBaseline = 'top'; x.fillText(o.cvar, lx, ly - 1); x.font = '10px ' + css('--font'); x.fillStyle = css('--ink2'); x.fillText(f1(cvS.lo, 0), lx, ly + 22); x.textAlign = 'right'; x.fillText(f1(cvS.hi, 0), lx + lw, ly + 22); }
   return { n: pts.length, nSel: sel.length, filt, lab, r: SL.corr(xs, ys), rs: SL.spearman(xs, ys), ci, trends, xl, yl, cvS: !!cvS };
 }
-function blkPerf(c, mode, by) {
+function blkPerf(c, mode, by, H) {
   const ps = phases(mode), ci = catInfo(by);
-  c.append(legend(ci.all.filter(k => ps.some(p => ci.key(p) === k)).map(k => [ci.col(k), k]).concat([[css('--muted'), '● port tack'], [css('--muted'), 'stbd tack', 'tri']])));
-  if (mode === 'Reaching') { blkXY(c, { ps, x: 'absTWA', y: 'BSPpol%', by: by === 'Tack' ? 'TWS bin' : by, title: 'BSPpol% vs |TWA| (reaching)', zero: 100, h: 340, ysuf: '%' }); return; }
+  const groups = ci.all.filter(k => ps.some(p => ci.key(p) === k)), names = H && by === 'Tack' ? { Port: 'BB', Stbd: 'SB' } : undefined;
+  c.append(legend(H ? groups.map(k => [ci.col(k), names?.[k] || k, k === 'Stbd' ? 'tri' : 'dot']).concat(names ? [] : [[css('--muted'), 'BB', 'dot'], [css('--muted'), 'SB', 'tri']])
+    : groups.map(k => [ci.col(k), k]).concat([[css('--muted'), '● port tack'], [css('--muted'), 'stbd tack', 'tri']])));
+  if (mode === 'Reaching') { blkXY(c, { ps, x: 'absTWA', y: 'BSPpol%', by: by === 'Tack' ? 'TWS bin' : by, title: 'BSPpol% vs |TWA| (reaching)', zero: 100, h: H?.(1) || 340, ysuf: '%' }); return; }
+  if (H) { const grid = h('div', { class: 'perf-grid' }); c.append(grid); c = grid; }
   const up = mode === 'Upwind';
   for (const [y, n] of [['ΔBSP', ['Sneller', 'Langzamer']], ['ΔTWA', ['Lager', 'Hoger']], ['ΔVMG', ['Beter', 'Slechter']], ['ΔVMG%', ['Beter', 'Slechter']]])
-    blkXY(c, { ps, x: 'TWS', y, by, zero: 0, notes: n, h: 190, xl: y === 'ΔVMG%' ? 'TWS (kn)' : '', ysuf: y === 'ΔTWA' ? '°' : y === 'ΔVMG%' ? '%' : '' });
+    blkXY(c, { ps, x: 'TWS', y, by, names, zero: 0, notes: n, h: H?.(2) || 190, xl: y === 'ΔVMG%' || H && y === 'ΔVMG' ? 'TWS (kn)' : '', ysuf: y === 'ΔTWA' ? '°' : y === 'ΔVMG%' ? '%' : '' });
 }
 /* track map */
 function mapGeom(D,raw=false){return TrackMap.geometry(D,raw); }

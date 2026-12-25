@@ -312,7 +312,7 @@ test('explicit phases, pair review, immutable reports and new saved versions',as
   a.run("show('pairreview')");assert.ok(a.$('#pair-before-start'));assert.ok(a.run('Object.keys(WF.session.manoeuvrePairs).length')>0);
   a.run("show('cal')");a.fill('#draft-bspK','1.02');await a.click('Voorstel toepassen');assert.equal(a.run('JSON.stringify(WF.session.phaseBuild.ranges)'),ranges);
   await a.run('STUDIO.publish()');assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.analysisVersions.length'),1);
-  a.run("show('dist')");await a.click('Voeg toe aan rapport');const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
+  a.run("show('dist')");await a.click('Voeg toe aan rapport');a.run('delete WF.session.reportItems[0].beside')/* a report from before the day report joined it */;const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
   a.run("show('report')");a.fill('[aria-label^="Toelichting bij"]','Snelheid verder onderzoeken');a.fill('[aria-label="Rapporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
   a.run("show('cal')");a.fill('#draft-bspK','1.04');await a.click('Voorstel toepassen');assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('JSON.stringify(WF.session.reportItems[0].blocks)'),JSON.stringify(JSON.parse(frozen).blocks));
@@ -346,7 +346,7 @@ test('pending calibration cannot be silently published and a failed save does no
 });
 test('report refresh restores analysis context, handles legacy settings and supports undo',async()=>{
  const a=await app();try{
-  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('dist')");await a.click('Voeg toe aan rapport');
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('dist')");await a.click('Voeg toe aan rapport');a.run('delete WF.session.reportItems[0].beside');
   a.run("window.item=WF.session.reportItems[0];delete item.settings.view;delete item.settings.cur;WF.session.analysisFilter={race:'2'};WF.session.slowThreshold=90;WF.session.distVariable='TWA';window.oldBlocks=JSON.stringify(item.blocks);STUDIO.refreshReport(item)");
   assert.equal(a.run('WF.session.analysisFilter.race'),'2');assert.equal(a.run('WF.session.distVariable'),'TWA');assert.equal(a.run('WF.session.slowThreshold'),90);assert.ok(a.run('A.view.z')>0);assert.ok(Number.isFinite(a.run('A.cur')));
   assert.equal(a.run('item.history.length'),1);await a.click('Vorige versie herstellen');assert.equal(a.run('JSON.stringify(item.blocks)'),a.run('oldBlocks'));assert.equal(a.run('item.history.length'),0);
@@ -764,7 +764,7 @@ test('replay opens before phase generation, compares legs and carries selection 
   assert.equal(a.$('.compare-reference tbody tr td:nth-child(2)').textContent,expectedA);
   assert.equal(a.run('WF.session.analysisVersions.length'),1);
   assert.ok(a.run('A.D.phases.length')>100);
-  await a.click('Replay');await a.click('Reset');await a.click('Manoeuvres');
+  await a.click('Replay');await a.click('Reset');[...a.w.document.querySelectorAll('#t-replay button')].find(b=>b.textContent==='Manoeuvres').click();await pause(30);
   a.fill('#turn-sort','Meeste verlies');a.fill('#turn-type','Tack');
   const first=a.$('.replay-list tbody tr');assert.match(first.textContent,/Tack/);
   first.querySelector('button').click();
@@ -896,8 +896,7 @@ test('jump to a specialist view via search, keep preparation checks and reset fi
   a.$('.view-results button').click();
   for(let n=0;n<100&&a.run('A.tab')!=='perf';n++)await pause(10);
   assert.equal(a.run('A.tab'),'perf');assert.equal(a.$('dialog[open]'),null);assert.match(a.$('#banner').textContent,/fases van 30 s gemaakt/);
-  assert.equal(a.$('#session-nav [aria-current]').dataset.stage,'perf');
-  assert.equal(a.$('#analysis-tools [aria-current]').dataset.tab,'perf');
+  assert.equal(a.$('#session-nav [aria-current]').dataset.tab,'perf');
   a.fill('#analysis-tack','Port');
   assert.equal(a.$('.analysis-strip #analysis-tack.in-use').value,'Port');
   await a.click('Prestart');assert.equal(a.$('#analysis-tack').value,'Port');
@@ -963,14 +962,14 @@ test('shared mode wins over local modes, and clearing filters restores the whole
   a.run('STUDIO.generate(SL.phaseDefaults(A.cfg),false,true)');await a.run('STUDIO.publish()');
   await a.click('Filters wissen');
   assert.equal(a.run('WF.session.viewport'),null);
-  await a.click('Analyse');
+  await a.click('Snelheid & VMG');
   assert.equal(a.run('A.tab'),'perf');assert.ok(a.$('#pf-mode'));
   a.fill('#analysis-mode','Downwind');
   assert.equal(a.$('#pf-mode'),null);
   assert.ok(a.$('#t-perf canvas'));
   await a.click('XY & correlaties');
   assert.equal(a.$('#xy-mode'),null);
-  assert.match(a.$('#t-xy .cols').textContent,/downwind/);
+  assert.match(a.$('#t-xy').textContent,/downwind/);
   await a.click('Filters wissen');assert.ok(a.$('#xy-mode'));
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
@@ -978,14 +977,14 @@ test('shared mode wins over local modes, and clearing filters restores the whole
 test('viewing calibration suggestions keeps the saved analysis current until an actual decision',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
-  await a.click('Kalibratie');await a.click('Kalibratieparen');
+  await a.click('Kalibratieparen');
   assert.ok(a.$('#pair-before-start'));
   await a.click('Volgende manoeuvre');
   assert.ok(a.run('STUDIO.current()'));
   await a.click('Overzicht');
   assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.viewport'),null);
   assert.equal(a.run('WF.session.analysisVersions.length'),1);
-  await a.click('Kalibratie');await a.click('Kalibratieparen');await a.click('Afwijzen & volgende');
+  await a.click('Kalibratieparen');await a.click('Afwijzen & volgende');
   assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('Object.values(WF.snapshot().manoeuvrePairs).filter(p=>p.rejected).length'),1);
   await a.click('Besluit herstellen');assert.equal(a.run('STUDIO.current()'),true);
@@ -1034,12 +1033,12 @@ test('filtered race overview ignores unrelated replay zoom and opens the right l
   assert.equal(a.run('A.cur'),blocks[0].lo);
   assert.equal(a.$('.leg-matrix tbody').rows.length,blocks.length);
   assert.ok(a.$('#analysis-tools').hidden);
-  assert.equal(a.$('#session-nav').querySelectorAll('button').length,5);assert.ok(a.$('#session-files-open'));
+  assert.equal(a.$('#session-nav [aria-current]').dataset.tab,'analysis');assert.ok(a.$('#session-files-open'));
   a.$('.leg-matrix .leg-open').click();
   assert.equal(a.run('A.tab'),'replay');
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[blocks[0].lo,blocks[0].hi]);
   assert.equal(a.run('WF.session.replayRace'),'2');
-  assert.deepEqual([...a.$('#analysis-tools').querySelectorAll('button')].map(b=>b.dataset.tab),['replay','events','review']);
+  assert.equal(a.$('#session-nav [aria-current]').dataset.tab,'replay');
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
