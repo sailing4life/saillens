@@ -91,11 +91,13 @@ const DeskUI=(()=>{
     const workspace=library.some(([id])=>id===tab);
     const labels=new Map([...library,...prep,...analysis,...modules]);
     const go=id=>()=>{if(modules.some(([k])=>k===id))openAnalysis(id);else show(id);};
+    const seasonViews=A.SP.length?SeasonLab.VIEWS.slice(1):[];
     const enabled=id=>library.some(([k])=>id===k)||!!s&&(id==='setup'||!!A.D);
-    commands=[...library,...prep,...analysis,...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)]);
+    commands=[...library,...prep,...analysis,...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)]).concat(seasonViews.map(([id,label])=>['season','Seizoen · '+label,()=>SeasonLab.open(id)]));
     $('#scope').hidden=true;
     const root=$('#t-'+tab);
-    if(['boat','season'].includes(tab)&&!root.querySelector('.section-index')){
+    const lab=tab==='season'&&SeasonLab.state.view!=='overview';
+    if(['boat','season'].includes(tab)&&!lab&&!root.querySelector('.section-index')){
       const cards=[...root.querySelectorAll(':scope > .card')].filter(n=>n.querySelector('h3'));
       if(cards.length>2){
         const index=h('nav',{class:'section-index noprint','aria-label':'Onderdelen'},cards.map(section=>{
@@ -124,7 +126,9 @@ const DeskUI=(()=>{
       tools=h('nav',{id:'analysis-tools',class:'noprint','aria-label':'Analyseweergaven'});
       $('.topbar').after(tools);
     }
-    tools.hidden=!inside;tools.replaceChildren();
+    const seasonTools=tab==='season'&&A.SP.length>0;
+    tools.hidden=!inside&&!seasonTools;tools.replaceChildren();
+    if(seasonTools)tools.append(h('div',{'aria-label':'Seizoen',role:'group'},SeasonLab.VIEWS.map(([id,label])=>h('button',{type:'button','data-view':id,'aria-current':SeasonLab.state.view===id?'page':null,onclick:()=>SeasonLab.open(id)},label))));
     function group(name,items){
       const section=h('section',{'aria-label':name},h('h6',{},name));
       for(const [id,label] of items){

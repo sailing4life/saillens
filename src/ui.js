@@ -151,11 +151,11 @@ function trendCfg() { return A.trend = A.trend || { type: 'Local (smooth)', fvar
 const trendSel = () => { const T = trendCfg(); return T.fvar && T.fmin !== '' && fin(+T.fmin) ? p => p.v[T.fvar] >= +T.fmin : null; };
 function trendControls(redraw, o) {
   const T = trendCfg(), vars = varList();
-  return [field('Trend line', sel('tr-type', SL.TRENDS, T.type, v => { T.type = v; redraw(); })),
-    field('Fit trend only where', sel('tr-fvar', [''].concat(vars), T.fvar, v => { T.fvar = v; if (v && T.fmin === '') T.fmin = /%/.test(v) ? '98' : ''; redraw(); })),
-    field('is at least', h('input', { type: 'number', id: 'tr-fmin', step: 'any', value: T.fmin, style: 'width:84px', onchange: e => { T.fmin = e.target.value; redraw(); } })),
-    field('Hide the rest', h('input', { type: 'checkbox', id: 'tr-hide', checked: T.hide ? '' : null, onchange: e => { T.hide = e.target.checked; redraw(); } })),
-    field('Uncertainty band', h('input', { type: 'checkbox', id: 'tr-band', checked: T.band ? '' : null, onchange: e => { T.band = e.target.checked; redraw(); } }))].concat(o && o.resid ? [field('Take out TWS', h('input', { type: 'checkbox', id: 'tr-resid', checked: T.resid ? '' : null, onchange: e => { T.resid = e.target.checked; redraw(); } }))] : []);
+  return [field('Trendlijn', sel('tr-type', SL.TRENDS, T.type, v => { T.type = v; redraw(); })),
+    field('Trend alleen waar', sel('tr-fvar', [''].concat(vars), T.fvar, v => { T.fvar = v; if (v && T.fmin === '') T.fmin = /%/.test(v) ? '98' : ''; redraw(); })),
+    field('minstens', h('input', { type: 'number', id: 'tr-fmin', step: 'any', value: T.fmin, style: 'width:84px', onchange: e => { T.fmin = e.target.value; redraw(); } })),
+    field('Verberg de rest', h('input', { type: 'checkbox', id: 'tr-hide', checked: T.hide ? '' : null, onchange: e => { T.hide = e.target.checked; redraw(); } })),
+    field('Onzekerheidsband', h('input', { type: 'checkbox', id: 'tr-band', checked: T.band ? '' : null, onchange: e => { T.band = e.target.checked; redraw(); } }))].concat(o && o.resid ? [field('Zonder windeffect', h('input', { type: 'checkbox', id: 'tr-resid', checked: T.resid ? '' : null, onchange: e => { T.resid = e.target.checked; redraw(); } }))] : []);
 }
 /* A trend says nothing where nobody sailed: leave the line open across gaps wider than 15% of the axis. */
 function trendGaps(line, xs, width) { const s = xs.slice().sort((a, b) => a - b); return line.map(([x, y]) => { let below = -Infinity, above = Infinity; for (const v of s) { if (v <= x) below = v; else { above = v; break; } } return [x, fin(below) && fin(above) && above - below > width * .15 ? NaN : y]; }); }
@@ -164,8 +164,8 @@ const isCol = c => c.startsWith('#') || c.startsWith('rgb');
 function blkXY(c, o) {
   const T = trendCfg(), all = o.ps || phases(o.mode), inSel = trendSel() || (() => true), filt = !!trendSel();
   let gx = p => o.fx ? o.fx(p) : p.v[o.x], gy = p => o.fy ? o.fy(p) : p.v[o.y], sfx = '';
-  if (o.resid && T.resid && o.x !== 'TWS' && o.y !== 'TWS') { const tw = all.map(p => p.v.TWS), rx = SL.residual(tw, all.map(gx)), ry = SL.residual(tw, all.map(gy)), mx = new Map(all.map((p, i) => [p, rx[i]])), my = new Map(all.map((p, i) => [p, ry[i]])); gx = p => mx.get(p); gy = p => my.get(p); sfx = ' (TWS taken out)'; }
-  const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Not enough phases for ${o.y} vs ${o.x}.`)); return null; }
+  if (o.resid && T.resid && o.x !== 'TWS' && o.y !== 'TWS') { const tw = all.map(p => p.v.TWS), rx = SL.residual(tw, all.map(gx)), ry = SL.residual(tw, all.map(gy)), mx = new Map(all.map((p, i) => [p, rx[i]])), my = new Map(all.map((p, i) => [p, ry[i]])); gx = p => mx.get(p); gy = p => my.get(p); sfx = ' (zonder windeffect)'; }
+  const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Te weinig fases voor ${o.y} tegen ${o.x}.`)); return null; }
   const cvS = o.cvar && hasVar(o.cvar) ? scale(o.cvar, pts.map(p => p.v[o.cvar])) : null, ci = cvS ? { all: ['All'], key: () => 'All', col: () => css('--ink') } : catInfo(o.by || 'Tack');
   const xs = pts.map(gx), ys = pts.map(gy), q = (a, f) => SL.quant(a, f), xr = [q(xs, 0.005), q(xs, 0.995)], yr0 = [q(ys, 0.01), q(ys, 0.99)], pd = (yr0[1] - yr0[0]) * 0.08 || 1, yr = [yr0[0] - pd, yr0[1] + pd], px = (xr[1] - xr[0]) * 0.03 || 1;
   const cv = h('canvas'); c.append(h('div', {}, cv));

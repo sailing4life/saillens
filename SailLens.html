@@ -898,6 +898,10 @@ button.windplot-row:hover,button.windplot-row:focus-visible{background:var(--sur
  .day-sections label{display:flex;align-items:center;gap:8px;min-height:28px}
  #t-report .studio-report-item .tbl td,#t-report .studio-report-item .tbl th{padding:3px 7px;font-size:11.5px}
  #analysis-phase-count{white-space:nowrap}
+ /* Season analysis */
+ #season-count{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+ .season-polar{max-width:760px}
+ #t-season tr.click{cursor:pointer}
 
 </style>
 </head>
@@ -3147,6 +3151,55 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
 })();
 
 'use strict';
+/* Season-wide phase selection and target recalculation. No DOM, no session state. */
+(() => {
+  const fin=Number.isFinite, D2R=Math.PI/180;
+  /* The averages a season keeps, checked against the same limits a new session starts with. Spread is not stored per day.
+     A value that was never recorded cannot disqualify a phase: imported databases miss some channels. */
+  function steadyAverage(p,limits=SL.steadyLimits){
+    const within=(v,lo,hi)=>!fin(v)||((lo==null||v>=lo)&&(hi==null||v<=hi));
+    return within(p.v.BSP,limits.minBsp)&&within(p.v['BSPpol%'],limits.polMin,limits.polMax)&&within(p.v['VMG%'],limits.vmgMin);
+  }
+  function seasonSelect(phases,f={}){
+    return phases.filter(p=>(!f.boat||(p.boat||'Boat')===f.boat)&&(!f.from||p.day>=f.from)&&(!f.to||p.day<=f.to)&&(!f.race||p.race)&&
+      (!f.sails||p.sails===f.sails)&&(!f.tack||p.tack===f.tack)&&(f.twsMin==null||p.v.TWS>=f.twsMin)&&(f.twsMax==null||p.v.TWS<=f.twsMax)&&(!f.steady||steadyAverage(p)));
+  }
+  /* Targets and percentages against one polar, from the phase averages. Sailing mode stays as it was sailed that day. */
+  function retarget(phases,polar){
+    return phases.map(p=>{
+      const v={...p.v},w=v.TWS,a=Math.abs(v.TWA),b=v.BSP,out={...p,v};
+      const keys=['Polar_BSP','Target_TWA','Target_BSP','BSPpol%','BSP_trg%','VMG%','ΔBSP','ΔTWA','ΔVMG','ΔVMG%'];
+      for(const k of keys)v[k]=NaN;
+      if(![w,a,b].every(fin))return out;
+      const vmg=fin(v.VMG)?Math.abs(v.VMG):Math.abs(b*Math.cos(a*D2R)),t=a<90?polar.up(w):polar.dn(w),pb=polar.bsp(w,a),tv=t.bsp*Math.abs(Math.cos(t.twa*D2R));
+      v.VMG=vmg;v.Polar_BSP=pb;v.Target_TWA=t.twa;v.Target_BSP=t.bsp;
+      if(pb>.5)v['BSPpol%']=b/pb*100;
+      if(t.bsp>.5)v['BSP_trg%']=b/t.bsp*100;
+      v['ΔBSP']=b-t.bsp;v['ΔTWA']=a-t.twa;v['ΔVMG']=vmg-tv;
+      v['VMG%']=['Upwind','Downwind'].includes(p.mode)?(tv>.3?vmg/tv*100:NaN):v['BSPpol%'];v['ΔVMG%']=v['VMG%']-100;
+      return out;
+    });
+  }
+  /* Correlation after removing each day's own average: what holds within a day, not what differs between days. */
+  function withinDayCorr(phases,fx,fy){
+    const days=new Map();
+    for(const p of phases){const x=fx(p),y=fy(p);if(!fin(x)||!fin(y))continue;const k=p.sessionId||p.day;if(!days.has(k))days.set(k,[]);days.get(k).push([x,y]);}
+    const X=[],Y=[];let used=0;
+    for(const rows of days.values()){if(rows.length<5)continue;used++;const mx=SL.mean(rows.map(r=>r[0])),my=SL.mean(rows.map(r=>r[1]));for(const [x,y]of rows){X.push(x-mx);Y.push(y-my);}}
+    return {r:used>1?SL.corr(X,Y):NaN,days:used,n:X.length};
+  }
+  /* Same curves, same polar: ignore values derived when a file is loaded. */
+  const polarKey=rows=>JSON.stringify(rows.map(r=>[r.tws,r.pts.map(p=>[p[0],p[1]]).sort((a,b)=>a[0]-b[0]),r.tu||null,r.td||null]).sort((a,b)=>a[0]-b[0]));
+  /* Which polars the stored percentages rest on. */
+  function dayPolars(days){
+    const names=new Set(),rows=new Set();
+    for(const d of days){names.add(d.polar||'onbekend');if(d.recipe?.polarRows)rows.add(polarKey(d.recipe.polarRows));}
+    return {names:[...names],mixed:names.size>1||rows.size>1};
+  }
+  Object.assign(SL,{steadyAverage,seasonSelect,retarget,withinDayCorr,polarKey,dayPolars});
+})();
+
+'use strict';
 (() => {
   const {fin, D2R, R2D, w180, w360} = SL;
   const minimumTrackSpeed = .5; // kn, below this a direction is poorly determined
@@ -4117,11 +4170,11 @@ function trendCfg() { return A.trend = A.trend || { type: 'Local (smooth)', fvar
 const trendSel = () => { const T = trendCfg(); return T.fvar && T.fmin !== '' && fin(+T.fmin) ? p => p.v[T.fvar] >= +T.fmin : null; };
 function trendControls(redraw, o) {
   const T = trendCfg(), vars = varList();
-  return [field('Trend line', sel('tr-type', SL.TRENDS, T.type, v => { T.type = v; redraw(); })),
-    field('Fit trend only where', sel('tr-fvar', [''].concat(vars), T.fvar, v => { T.fvar = v; if (v && T.fmin === '') T.fmin = /%/.test(v) ? '98' : ''; redraw(); })),
-    field('is at least', h('input', { type: 'number', id: 'tr-fmin', step: 'any', value: T.fmin, style: 'width:84px', onchange: e => { T.fmin = e.target.value; redraw(); } })),
-    field('Hide the rest', h('input', { type: 'checkbox', id: 'tr-hide', checked: T.hide ? '' : null, onchange: e => { T.hide = e.target.checked; redraw(); } })),
-    field('Uncertainty band', h('input', { type: 'checkbox', id: 'tr-band', checked: T.band ? '' : null, onchange: e => { T.band = e.target.checked; redraw(); } }))].concat(o && o.resid ? [field('Take out TWS', h('input', { type: 'checkbox', id: 'tr-resid', checked: T.resid ? '' : null, onchange: e => { T.resid = e.target.checked; redraw(); } }))] : []);
+  return [field('Trendlijn', sel('tr-type', SL.TRENDS, T.type, v => { T.type = v; redraw(); })),
+    field('Trend alleen waar', sel('tr-fvar', [''].concat(vars), T.fvar, v => { T.fvar = v; if (v && T.fmin === '') T.fmin = /%/.test(v) ? '98' : ''; redraw(); })),
+    field('minstens', h('input', { type: 'number', id: 'tr-fmin', step: 'any', value: T.fmin, style: 'width:84px', onchange: e => { T.fmin = e.target.value; redraw(); } })),
+    field('Verberg de rest', h('input', { type: 'checkbox', id: 'tr-hide', checked: T.hide ? '' : null, onchange: e => { T.hide = e.target.checked; redraw(); } })),
+    field('Onzekerheidsband', h('input', { type: 'checkbox', id: 'tr-band', checked: T.band ? '' : null, onchange: e => { T.band = e.target.checked; redraw(); } }))].concat(o && o.resid ? [field('Zonder windeffect', h('input', { type: 'checkbox', id: 'tr-resid', checked: T.resid ? '' : null, onchange: e => { T.resid = e.target.checked; redraw(); } }))] : []);
 }
 /* A trend says nothing where nobody sailed: leave the line open across gaps wider than 15% of the axis. */
 function trendGaps(line, xs, width) { const s = xs.slice().sort((a, b) => a - b); return line.map(([x, y]) => { let below = -Infinity, above = Infinity; for (const v of s) { if (v <= x) below = v; else { above = v; break; } } return [x, fin(below) && fin(above) && above - below > width * .15 ? NaN : y]; }); }
@@ -4130,8 +4183,8 @@ const isCol = c => c.startsWith('#') || c.startsWith('rgb');
 function blkXY(c, o) {
   const T = trendCfg(), all = o.ps || phases(o.mode), inSel = trendSel() || (() => true), filt = !!trendSel();
   let gx = p => o.fx ? o.fx(p) : p.v[o.x], gy = p => o.fy ? o.fy(p) : p.v[o.y], sfx = '';
-  if (o.resid && T.resid && o.x !== 'TWS' && o.y !== 'TWS') { const tw = all.map(p => p.v.TWS), rx = SL.residual(tw, all.map(gx)), ry = SL.residual(tw, all.map(gy)), mx = new Map(all.map((p, i) => [p, rx[i]])), my = new Map(all.map((p, i) => [p, ry[i]])); gx = p => mx.get(p); gy = p => my.get(p); sfx = ' (TWS taken out)'; }
-  const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Not enough phases for ${o.y} vs ${o.x}.`)); return null; }
+  if (o.resid && T.resid && o.x !== 'TWS' && o.y !== 'TWS') { const tw = all.map(p => p.v.TWS), rx = SL.residual(tw, all.map(gx)), ry = SL.residual(tw, all.map(gy)), mx = new Map(all.map((p, i) => [p, rx[i]])), my = new Map(all.map((p, i) => [p, ry[i]])); gx = p => mx.get(p); gy = p => my.get(p); sfx = ' (zonder windeffect)'; }
+  const ok = all.filter(p => fin(gx(p)) && fin(gy(p))), pts = T.hide && filt ? ok.filter(inSel) : ok; if (pts.length < 3) { c.append(h('p', { class: 'muted' }, `Te weinig fases voor ${o.y} tegen ${o.x}.`)); return null; }
   const cvS = o.cvar && hasVar(o.cvar) ? scale(o.cvar, pts.map(p => p.v[o.cvar])) : null, ci = cvS ? { all: ['All'], key: () => 'All', col: () => css('--ink') } : catInfo(o.by || 'Tack');
   const xs = pts.map(gx), ys = pts.map(gy), q = (a, f) => SL.quant(a, f), xr = [q(xs, 0.005), q(xs, 0.995)], yr0 = [q(ys, 0.01), q(ys, 0.99)], pd = (yr0[1] - yr0[0]) * 0.08 || 1, yr = [yr0[0] - pd, yr0[1] + pd], px = (xr[1] - xr[0]) * 0.03 || 1;
   const cv = h('canvas'); c.append(h('div', {}, cv));
@@ -4992,24 +5045,28 @@ R.perf = () => {
 };
 
 /* ---------------- XY + correlation ---------------- */
-R.xy = () => {
-  const c = pane('xy'), vars = varList(), st = A.xst = A.xst || { x: 'abs_heel', y: 'VMG%', mode: 'Upwind', by: 'Tack' }; if (!vars.includes(st.x)) st.x = 'TWS'; if (!vars.includes(st.y)) st.y = 'BSP'; const b = h('div'), info = h('p', { class: 'muted' }), tt = h('div'), bys = ['Tack', 'Sails', 'Race leg', 'Mode', 'TWS bin'].concat(season() ? ['Day'] : []); if (!bys.includes(st.by)) st.by = 'Tack';
+R.xy = () => { A.xst = A.xst || { x: 'abs_heel', y: 'VMG%', mode: 'Upwind', by: 'Tack' }; xyView(pane('xy'), A.xst, () => R.xy()); };
+/* Shared by one day and the season: the caller supplies the pane, the settings and how to redraw. */
+function xyView(c, st, redraw, o = {}) {
+  const vars = varList(); if (!vars.includes(st.x)) st.x = 'TWS'; if (!vars.includes(st.y)) st.y = 'BSP'; const b = h('div'), info = h('p', { class: 'muted' }), tt = h('div'), bys = ['Tack', 'Sails', 'Race leg', 'Mode', 'TWS bin'].concat(season() ? ['Day'] : []); if (!bys.includes(st.by)) st.by = 'Tack';
   const {mode,picker}=chartMode('xy-mode',st,()=>R.xy(),true);
-  c.append(card('XY graph', bar(field('X', sel('xy-x', vars, st.x, v => { st.x = v; R.xy(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; R.xy(); })), picker, field('Kleur op', sel('xy-by', bys, st.by, v => { st.by = v; R.xy(); })), filterBar(() => R.xy())), bar(trendControls(() => R.xy(), { resid: true }), field('Kleur op waarde', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; R.xy(); }))), b, info, tt));
-  const r = blkXY(b, { x: st.x, y: st.y, mode: mode, by: st.by, cvar: st.cvar, resid: true, h: 430, title: `${st.y} vs ${st.x} (${mode.toLowerCase()})` });
-  if (r) { b.prepend(legend((r.cvS ? [] : r.ci.all.map(k => [r.ci.col(k), k])).concat([[css('--muted'), '● port'], [css('--muted'), 'stbd', 'tri']], r.filt && !trendCfg().hide ? [[alpha(css('--muted'), 0.4), 'faded = left out of the trend']] : [])));
+  c.append(card(o.title || 'XY graph', bar(field('X', sel('xy-x', vars, st.x, v => { st.x = v; redraw(); })), field('Y', sel('xy-y', vars, st.y, v => { st.y = v; redraw(); })), picker, field('Kleur op', sel('xy-by', bys, st.by, v => { st.by = v; redraw(); })), o.filters || filterBar(redraw)), bar(trendControls(redraw, { resid: true }), field('Kleur op waarde', sel('xy-cvar', [''].concat(vars), st.cvar || '', v => { st.cvar = v; redraw(); }))), b, info, tt));
+  const r = blkXY(b, { x: st.x, y: st.y, mode: mode, by: st.by, cvar: st.cvar, resid: true, h: 430, names: o.names, title: `${st.y} vs ${st.x} (${mode.toLowerCase()})` });
+  if (r) { b.prepend(legend((r.cvS ? [] : r.ci.all.map(k => [r.ci.col(k), o.names?.[k] || k])).concat([[css('--muted'), 'cirkel = BB'], [css('--muted'), 'driehoek = SB', 'tri']], r.filt && !trendCfg().hide ? [[alpha(css('--muted'), 0.4), 'vaag = niet in de trend']] : [])));
     const all = phases(mode), pr = st.x !== 'TWS' && st.y !== 'TWS' ? SL.corr(SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.x])), SL.residual(all.map(p => p.v.TWS), all.map(p => p.v[st.y]))) : NaN;
-    info.textContent = `${r.n} phases` + (r.filt ? `, trend fitted on the ${r.nSel} where ${r.lab}` : '') + ` · correlation r = ${f1(r.r, 2)} (rank ${f1(r.rs, 2)})` + (fin(pr) ? ` · with wind speed taken out r = ${f1(pr, 2)}` : '') + (trendCfg().band ? ' · shaded: where the trend falls in 80% of resamples of the phases; a wide band means the line is not telling you much.' : '');
+    const within = season() ? SL.withinDayCorr(all, p => p.v[st.x], p => p.v[st.y]) : null;
+    info.textContent = `${r.n} fases` + (r.filt ? `, trend op de ${r.nSel} waar ${r.lab}` : '') + ` · correlatie r = ${f1(r.r, 2)} (rang ${f1(r.rs, 2)})` + (fin(pr) ? ` · zonder windeffect r = ${f1(pr, 2)}` : '') + (within && fin(within.r) ? ` · binnen dezelfde dag r = ${f1(within.r, 2)} (${within.days} dagen)` : '') + (trendCfg().band ? ' · Band: hier valt de trend in 80% van de herhaalde steekproeven uit deze fases. Een brede band zegt dat de lijn onzeker is.' : '');
+    if (within && fin(within.r) && Math.abs(r.r) > 0.2 && Math.abs(within.r) < Math.abs(r.r) / 2) info.after(h('p', { class: 'wf-notice', id: 'day-effect' }, 'Dit verband komt vooral door verschillen tussen dagen. Binnen één dag is het veel zwakker, dus kijk eerst naar wind, zee, trim of kalibratie per dag.'));
     if (r.trends.length) { const lo = Math.min(...r.trends.map(t => t.l[0][0])), hi = Math.max(...r.trends.map(t => t.l[t.l.length - 1][0])), stp = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 14) || 50, xsT = []; for (let x = Math.ceil(lo / stp) * stp; x <= hi + 1e-9; x += stp) xsT.push(Math.round(x * 100) / 100);
       const rows = xsT.map(x => [{ t: f1(x, stp < 1 ? 1 : 0), c: 'b' }].concat(r.trends.map(t => x >= t.l[0][0] - 1e-9 && x <= t.l[t.l.length - 1][0] + 1e-9 ? f1(SL.lineAt(t.l, x), 2) : '')));
-      tt.append(h('h4', {}, 'Trend values'), table([r.xl].concat(r.trends.map(t => r.yl + (r.trends.length > 1 ? ' · ' + t.k : '') + ' (' + t.n + ')')), rows, 'num'), bar(h('button', { onclick: () => dl('trend.csv', [[r.xl].concat(r.trends.map(t => r.yl + ' ' + t.k)).join(',')].concat(rows.map(rw => rw.map(x => typeof x === 'object' ? x.t : x).join(','))).join('\r\n')) }, 'Export trend CSV'))); } }
+      tt.append(h('h4', {}, 'Trendwaarden'), table([r.xl].concat(r.trends.map(t => r.yl + (r.trends.length > 1 ? ' · ' + t.k : '') + ' (' + t.n + ')')), rows, 'num'), bar(h('button', { onclick: () => dl('trend.csv', [[r.xl].concat(r.trends.map(t => r.yl + ' ' + t.k)).join(',')].concat(rows.map(rw => rw.map(x => typeof x === 'object' ? x.t : x).join(','))).join('\r\n')) }, 'Trend als CSV'))); } }
   const ps = phases(mode), key = ['TWS', 'absTWA', 'BSP', 'BSPpol%', 'VMG%', 'ΔTWA', 'abs_heel', 'Rudder_norm', 'Forestay', 'Trim', 'Leeway_norm', 'BSP-SOG'].concat(manualKeys()).filter(k => hasVar(k) && SL.sd(ps.map(p => p.v[k])) > 1e-6).slice(0, 14), sc = { col: v => v < 0 ? mix(css('--div-mid'), css('--div-lo'), -v) : mix(css('--div-mid'), css('--div-hi'), v) };
   const M = key.map(a => key.map(b2 => SL.corr(ps.map(p => p.v[a]), ps.map(p => p.v[b2]))));
   const rank = vars.filter(k => k !== st.y && !/^(Δ|BSPpol%|BSP_trg%|VMG%?$|Target_|Polar_|PolBsp|Targ|GunBsp|Cal)/.test(k)).map(k => [k, SL.corr(ps.map(p => p.v[k]), ps.map(p => p.v[st.y]))]).filter(x => fin(x[1])).sort((a, b2) => Math.abs(b2[1]) - Math.abs(a[1])).slice(0, 12);
-  c.append(h('div', { class: 'cols' }, card('Correlation matrix (' + mode.toLowerCase() + ' phases)', table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blue: move together. Orange: move opposite. Click a cell to plot that pair. Correlation is not cause: TWS drives most channels at once, so compare within a narrow wind band.')),
-    card('Strongest links with ' + st.y, table(['Channel', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; R.xy(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
-  $('#t-xy .corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { R.xy(); window.scrollTo(0, 0); } });
-};
+  c.append(h('div', { class: 'cols' }, card('Correlation matrix (' + mode.toLowerCase() + ' phases)', table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blauw: bewegen samen. Oranje: bewegen tegengesteld. Klik op een cel om dat paar te tekenen. Samenhang is geen oorzaak: de wind stuurt bijna alles tegelijk, dus vergelijk binnen een smalle windband.')),
+    card('Strongest links with ' + st.y, table(['Channel', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; redraw(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
+  c.querySelector('.corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { redraw(); window.scrollTo(0, 0); } });
+}
 
 /* ---------------- Polar ---------------- */
 function polarRows() { const P = (!season() && A.D && A.D.P) || A.polar; if (P) return { rows: P.rows, P, src: P.src === 'file' ? 'Polar file' + (A.files.polar ? ' ' + A.files.polar : '') : 'Polar learned from this data' }; return { rows: SL.learnPolar(pool(), 0.7), src: 'Curves learned from the phases (no polar file loaded)' }; }
@@ -6711,7 +6768,7 @@ const WF = (() => {
     cloud.mount($('.topbar'));
     R.home = home; R.setup = setup; R.boat = boatSettings; R.review = review; R.cal = calibration; R.analysis = analyse;
     const oldReport = R.report; R.report = () => { oldReport(); if (!session) return; const c = $('#t-report .report') || $('#t-report'); c.prepend(h('section', { class: 'rsec' }, h('h2', {}, session.name + ' · debrief'), help('Boot: ' + session.profile.name + ' · profiel v' + session.profile.revision + ' · kalibratie v' + session.calibrationHistory.length), help(session.baseline || 'Geen instrumentcontext ingevuld.'), help('Samenvatting en track tonen de volledige sessie. Fasegrafieken en eigen variabelen volgen de actieve selectie en beoordelingen. ' + (session.selections.analysis ? dstr(session.selections.analysis.start) + ' – ' + dstr(session.selections.analysis.end) : 'Geen tijdselectie.')), session.notes.map(n => h('p', {}, (n.range ? tstr(n.range.start) + '–' + tstr(n.range.end) + ': ' : '') + n.text)))); if (session.profile.formulas.length) c.append(card('Eigen variabelen', table(['Naam', 'Formule', 'Eenheid', 'Versie', 'Fasegemiddelde'], session.profile.formulas.map(d => [d.name, d.expression, d.unit, d.version, f1((d.type === 'angle' ? SL.cmean : SL.mean)(filteredPhases(A.D.phases).map(p => p.v[d.name])), 3)])))); };
-    STUDIO.init();
+    STUDIO.init();SeasonLab.init();
     document.addEventListener('change', () => { if (session) touch(); });
     document.addEventListener('input', e => { if (session && e.target.matches('textarea.note,input,select')) touch(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) persist().catch(() => {}); });
@@ -7244,6 +7301,113 @@ const DayReport=(()=>{
  }
  function refresh(item){const x=SECTIONS.find(q=>q.key===item.day);if(!x)throw new Error('Dit onderdeel bestaat niet meer.');const {items,skipped}=make({racing:item.dayRacing,groups:[x.group]}),next=items.find(i=>i.day===item.day);if(!next)throw new Error(skipped[0]||'Geen gegevens voor dit onderdeel.');return next;}
  return {dialog,make,refresh,place,SECTIONS,GROUPS};
+})();
+
+'use strict';
+/* Season analysis: the graphs of a single day, over every day in the season. */
+const SeasonLab=(()=>{
+ const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['polar','Polar'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
+ const state=A.slab={view:'overview',filter:{steady:true},polar:'day',perf:{mode:'Upwind',by:'Tack'},xy:{x:'abs_heel',y:'VMG%',mode:'Upwind',by:'Tack'},pol:{hide:{}}};
+ const help=t=>h('p',{class:'muted'},t),redraw=()=>show('season'),uniq=a=>[...new Set(a)].sort();
+ const activeDays=()=>A.S.days.filter(d=>!A.sOff.has(d.id));
+ function open(view){state.view=view;show('season');}
+ /* Every polar the user could mean: the open session's, each boat's, and the ones stored with the days. */
+ function polars(){
+  const out=[],seen=new Set(),add=(name,rows)=>{if(!rows?.length)return;const key=SL.polarKey(rows);if(seen.has(key))return;seen.add(key);out.push({id:String(out.length),name:out.some(o=>o.name===name)?name+' ('+(out.length+1)+')':name,rows,key});};
+  if(A.polar&&!A.demo)add(A.files.polar||'Polar van deze sessie',A.polar.rows);
+  for(const b of WF.library?.boats||[])add(b.polarName||'Polar '+b.name,b.polar?.rows);
+  for(const d of A.S.days)add(d.polar||'Polar '+d.date,d.recipe?.polarRows);
+  return out;
+ }
+ function selection(){
+  const boats=uniq(A.SP.map(p=>p.boat||'Boat')),f=state.filter,own=WF.session?.profile?.name;
+  // Two boats in one trend say nothing about either; start with the boat that is open.
+  if(f.boat===undefined||(f.boat&&!boats.includes(f.boat)))f.boat=boats.length<2?'':boats.includes(own)?own:boats.at(-1);
+  for(const [k,values]of [['sails',A.SP.map(p=>p.sails)],['from',A.SP.map(p=>p.day)],['to',A.SP.map(p=>p.day)]])if(f[k]&&!values.includes(f[k]))f[k]='';
+  const choices=polars(),chosen=choices.find(p=>p.key===state.polar);if(!chosen)state.polar='day';
+  const model=chosen&&SL.makePolar(chosen.rows,'file'),pool=model?SL.retarget(A.SP,model):A.SP,ps=SL.seasonSelect(pool,f);
+  return {boats,choices,chosen,model,ps,total:SL.seasonSelect(pool,{...f,steady:false}).length,days:activeDays().filter(d=>ps.some(p=>p.sessionId===d.id))};
+ }
+ /* The shared graph code reads its phases from the season pool; hand it exactly this selection and put everything back. */
+ function scoped(ps,run){
+  const saved={scope:A.scope,SP:A.SP,filt:A.filt,ml:A.ml};
+  try{A.scope='season';A.SP=ps;A.filt={sails:'',leg:'',tack:'',day:''};return run();}finally{Object.assign(A,saved);}
+ }
+ function filters(sel0){
+  const f=state.filter,all=A.SP.filter(p=>!f.boat||(p.boat||'Boat')===f.boat),days=uniq(all.map(p=>p.day)),set=(k,v)=>{f[k]=v;redraw();};
+  const pick=(k,label,values,text,names)=>{const s=sel('season-'+k,['',...values],f[k]||'',v=>set(k,v));s.options[0].textContent=text;if(names)[...s.options].slice(1).forEach((o,i)=>o.textContent=names[i]);if(f[k])s.classList.add('in-use');return field(label,s);};
+  const num=(k,label)=>field(label,h('input',{type:'number',id:'season-'+k,min:0,step:1,style:'width:62px',value:f[k]??'',class:f[k]!=null?'in-use':'',onchange:e=>set(k,e.target.value===''||!fin(+e.target.value)?null:+e.target.value)}));
+  const race=sel('season-race',['','race'],f.race?'race':'',v=>set('race',!!v));race.options[0].textContent='Alles';race.options[1].textContent='Alleen races';if(f.race)race.classList.add('in-use');
+  const polar=sel('season-polar',['day',...sel0.choices.map(p=>p.id)],sel0.chosen?.id||'day',v=>{state.polar=sel0.choices.find(p=>p.id===v)?.key||'day';redraw();});polar.options[0].textContent='Zoals per dag opgeslagen';sel0.choices.forEach((p,i)=>polar.options[i+1].textContent=p.name);if(sel0.chosen)polar.classList.add('in-use');
+  return h('div',{class:'analysis-strip season-strip noprint',role:'group','aria-label':'Seizoensfilters'},
+   sel0.boats.length>1&&pick('boat','Boot',sel0.boats,'Alle'),pick('from','Van',days,'Begin'),pick('to','T/m',days,'Einde'),field('Tijd',race),
+   pick('sails','Zeil',uniq(all.map(p=>p.sails)),'Alle'),pick('tack','Boeg',['Port','Stbd'],'Alle',['BB','SB']),num('twsMin','TWS van'),num('twsMax','tot'),field('Polar',polar),
+   field('Alleen stabiel',h('input',{type:'checkbox',id:'season-steady',checked:f.steady,onchange:e=>set('steady',e.target.checked)})),
+   h('button',{type:'button',onclick:()=>{state.filter={steady:true};redraw();}},'Filters wissen'));
+ }
+ function csv(ps){
+  const keys=['TWS','TWA','TWD','BSP','BSPpol%','BSP_trg%','VMG','VMG%','ΔBSP','ΔTWA','ΔVMG','ΔVMG%','Heel','Rudder','AWA','AWS','SOG','Forestay','Mast_Base'].filter(k=>ps.some(p=>fin(p.v[k])));
+  dl('seizoen-fases.csv',[csvRow(['Dag','Tijd','Boot','Koers','Boeg','Zeilen','Rak','Duur_s',...keys])].concat(ps.map(p=>csvRow([p.day,new Date(p.t+(p.off||0)*36e5).toISOString().slice(11,19),p.boat||'',p.mode,p.tack,p.sails,p.raceLeg,p.dur,...keys.map(k=>fin(p.v[k])?+p.v[k].toFixed(3):'')]))).join('\r\n'));
+ }
+ function perf(c,s){
+  const st=state.perf,mode=st.mode,bys=['Tack','Sails','Day','TWS bin'],box=h('div'),ps=phases(mode);
+  const modeSel=sel('season-mode',Object.keys(NAME),mode,v=>{st.mode=v;redraw();});[...modeSel.options].forEach(o=>o.textContent=NAME[o.value]);
+  const by=sel('season-by',bys,st.by,v=>{st.by=v;redraw();});[...by.options].forEach((o,i)=>o.textContent=['Boeg','Zeilen','Dag','Windsterkte'][i]);
+  c.append(card('Snelheid en VMG ten opzichte van target',bar(field('Koers',modeSel),field('Kleur op',by)),bar(trendControls(redraw)),box));
+  if(ps.length<3||!ps.some(p=>fin(p.v['ΔVMG%'])))box.append(help(ps.length<3?'Te weinig fases op deze koers binnen de filters.':'Deze dagen hebben geen targets. Kies boven een polar.'));
+  else{
+   const ci=catInfo(st.by);box.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),L[k]||(k==='Other'?'Overig':k)]).concat([[css('--muted'),'cirkel = BB'],[css('--muted'),'driehoek = SB','tri']])));
+   if(mode==='Reaching')blkXY(box,{ps,x:'absTWA',y:'BSPpol%',xl:'|TWA| (°)',yl:'BSP/polar',by:st.by,zero:100,h:340,ysuf:'%',names:L});
+   else for(const [y,notes,ysuf]of [['ΔBSP',['Sneller','Langzamer'],''],['ΔTWA',['Lager','Hoger'],'°'],['ΔVMG',['Beter','Slechter'],''],['ΔVMG%',['Beter','Slechter'],'%']])blkXY(box,{ps,x:'TWS',y,by:st.by,zero:0,notes,h:190,ysuf,names:L,xl:y==='ΔVMG%'?'TWS (kn)':''});
+   box.append(help('Elke stip is een fase. '+(mode==='Reaching'?'100% is polarsnelheid.':'De nullijn is de target.')));
+  }
+  perDay(c,s,ps,mode);
+ }
+ function perDay(c,s,ps,mode){
+  const key=mode==='Reaching'?'BSPpol%':'VMG%',rows=[],col=scale('VMG%',[]),dcol=scale('ΔTWD',[6]);
+  const avg=(q,k)=>SL.mean(q.map(p=>p.v[k]).filter(fin));
+  for(const d of s.days){
+   const q=ps.filter(p=>p.sessionId===d.id);if(!q.length)continue;const bb=q.filter(p=>p.tack==='Port'),sb=q.filter(p=>p.tack==='Stbd'),pct=v=>({t:f1(v),s:heat(v,col)}),a=avg(bb,key),b=avg(sb,key);
+   const row=[{t:d.date,c:'b'},d.desc||'',q.length,f1(avg(q,'TWS')),pct(avg(q,key)),...(mode==='Reaching'?[]:[f1(avg(q,'ΔBSP'),2),f1(avg(q,'ΔTWA'))]),pct(a),pct(b),{t:f1(a-b),s:heat(a-b,dcol)},bb.length+' / '+sb.length];
+   row._attrs={class:'click',title:'Alleen deze dag tonen',onclick:()=>{Object.assign(state.filter,{from:d.date,to:d.date});redraw();}};rows.push(row);
+  }
+  c.append(card('Per dag · '+NAME[mode].toLowerCase(),rows.length?table(['Dag','Omschrijving','Fases','TWS',mode==='Reaching'?'BSP/polar %':'VMG%',...(mode==='Reaching'?[]:['ΔBSP','ΔTWA']),'BB %','SB %','BB − SB','Fases BB / SB'],rows,'num'):help('Geen fases.'),
+   help('Klik op een dag om alleen die te tonen. Blijft het verschil tussen BB en SB dag na dag hetzelfde, controleer dan eerst de kalibratie.')));
+ }
+ function polar(c,s){
+  const rows=s.model?s.model.rows:SL.learnPolar(s.ps,.7),st=state.pol,cv=h('canvas'),leg=h('div',{class:'legend noprint'}),hideAll=v=>{rows.forEach(r=>st.hide[r.tws]=v);draw();};
+  if(!rows.length){c.append(card('Polar en gevaren fases',help('Te weinig fases voor een curve. Kies boven een polar of verruim de filters.')));return;}
+  c.append(card('Polar en gevaren fases',bar(h('button',{type:'button',onclick:()=>hideAll(false)},'Alles tonen'),h('button',{type:'button',onclick:()=>hideAll(true)},'Alles verbergen')),
+   help((s.chosen?s.chosen.name:'Curves geschat uit de fases zelf. Kies boven een polar om daarmee te vergelijken')+'. Cirkel is BB, driehoek is SB, vierkant is target. Klik op een windsnelheid om die te tonen of te verbergen.'),leg,h('div',{class:'season-polar'},cv)));
+  // Start with the wind speeds that were sailed; the rest of the polar is one click away.
+  const near=w=>rows.reduce((b,r)=>Math.abs(r.tws-w)<Math.abs(b-w)?r.tws:b,rows[0].tws),sailed=new Set(s.ps.map(p=>near(p.v.TWS)));
+  for(const r of rows)st.hide[r.tws]??=!sailed.has(r.tws);
+  function draw(){const r=drawPolar(cv,{hide:st.hide,rows,ps:s.ps});leg.replaceChildren(...r.tw.map(w=>h('button',{type:'button',class:'lg'+(st.hide[w]?' off':''),'aria-pressed':String(!st.hide[w]),onclick:()=>{st.hide[w]=!st.hide[w];draw();}},h('i',{style:'background:'+r.col(w)}),'TWS '+w)));}
+  draw();
+  const best=SL.learnTargets(s.ps),delta=(a,b,d=1)=>fin(a)&&fin(b)?(a-b>=0?'+':'')+(a-b).toFixed(d):'–';
+  c.append(card('Wat jullie varen tegen de target',best.length?table(['Koers','TWS','Fases','Dagen','Target TWA','Beste TWA','Δ','Target BSP','Beste BSP','Δ','Beste VMG','Helling'],best.map(t=>{
+   const n=new Set(s.ps.filter(p=>p.mode===t.mode&&Math.abs(p.v.TWS-t.tws)<=1).map(p=>p.sessionId)).size;
+   return [{t:NAME[t.mode],c:'b'},t.tws,t.n,n,f1(t.tTwa),{t:f1(t.twa),c:'b'},delta(t.twa,t.tTwa),f1(t.tBsp,2),{t:f1(t.bsp,2),c:'b'},delta(t.bsp,t.tBsp,2),f1(t.vmg,2),f1(t.heel)];}),'num'):help('Nog geen windsterkte met minstens 10 fases op één koers.'),
+   help('Beste is de mediaan van het kwart fases met de hoogste VMG. Dat kwart had vaak ook net wat meer wind, dus lees het als bovengrens en pas targets pas aan als het op meerdere dagen terugkomt.')));
+ }
+ function render(overview){
+  const c=pane('season'),empty=!A.SP.length;
+  if(state.view==='overview'||empty){state.view='overview';overview();return;}
+  const s=selection();c.append(filters(s));
+  c.append(h('p',{id:'season-count'},h('strong',{},s.ps.length+' van '+s.total+' fases'),' · '+s.days.length+(s.days.length===1?' dag':' dagen')+(state.filter.boat?' · '+state.filter.boat:s.boats.length>1?' · alle boten samen':'')+' ',h('button',{type:'button',class:'mini noprint',disabled:!s.ps.length,onclick:()=>csv(s.ps)},'Fases als CSV')));
+  const polarsUsed=SL.dayPolars(s.days);
+  if(!s.chosen&&polarsUsed.mixed)c.append(h('p',{class:'wf-notice',id:'season-polar-note'},'Deze dagen zijn met verschillende polars berekend ('+polarsUsed.names.join(', ')+'). Percentages zijn dan niet vergelijkbaar tussen dagen. Kies bij Polar één polar voor alle dagen.'));
+  if(s.chosen)c.append(help('Targets, VMG% en BSP/polar zijn voor alle dagen opnieuw berekend met '+s.chosen.name+', uit het gemiddelde van elke fase.'));
+  if(!s.ps.length){c.append(card(null,help('Geen fases binnen deze filters.')));return;}
+  scoped(s.ps,()=>{
+   if(state.view==='perf')perf(c,s);
+   else if(state.view==='polar')polar(c,s);
+   else xyView(c,state.xy,redraw,{filters:[],title:'XY-grafiek · seizoen',names:L});
+   if(state.view==='xy')for(const [id,names]of [['xy-mode',{All:'Alle',Upwind:NAME.Upwind,Downwind:NAME.Downwind,Reaching:NAME.Reaching}],['xy-by',{Tack:'Boeg',Sails:'Zeilen','Race leg':'Rak',Mode:'Koers','TWS bin':'Windsterkte',Day:'Dag'}]])for(const o of $('#'+id).options)o.textContent=names[o.value]||o.textContent;
+  });
+ }
+ function init(){const overview=R.season;R.season=()=>render(overview);}
+ return {VIEWS,state,open,init,selection,polars};
 })();
 
 'use strict';
@@ -8768,11 +8932,13 @@ const DeskUI=(()=>{
     const workspace=library.some(([id])=>id===tab);
     const labels=new Map([...library,...prep,...analysis,...modules]);
     const go=id=>()=>{if(modules.some(([k])=>k===id))openAnalysis(id);else show(id);};
+    const seasonViews=A.SP.length?SeasonLab.VIEWS.slice(1):[];
     const enabled=id=>library.some(([k])=>id===k)||!!s&&(id==='setup'||!!A.D);
-    commands=[...library,...prep,...analysis,...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)]);
+    commands=[...library,...prep,...analysis,...modules.slice(1)].filter(([id])=>enabled(id)).map(([id,label])=>[id,label,go(id)]).concat(seasonViews.map(([id,label])=>['season','Seizoen · '+label,()=>SeasonLab.open(id)]));
     $('#scope').hidden=true;
     const root=$('#t-'+tab);
-    if(['boat','season'].includes(tab)&&!root.querySelector('.section-index')){
+    const lab=tab==='season'&&SeasonLab.state.view!=='overview';
+    if(['boat','season'].includes(tab)&&!lab&&!root.querySelector('.section-index')){
       const cards=[...root.querySelectorAll(':scope > .card')].filter(n=>n.querySelector('h3'));
       if(cards.length>2){
         const index=h('nav',{class:'section-index noprint','aria-label':'Onderdelen'},cards.map(section=>{
@@ -8801,7 +8967,9 @@ const DeskUI=(()=>{
       tools=h('nav',{id:'analysis-tools',class:'noprint','aria-label':'Analyseweergaven'});
       $('.topbar').after(tools);
     }
-    tools.hidden=!inside;tools.replaceChildren();
+    const seasonTools=tab==='season'&&A.SP.length>0;
+    tools.hidden=!inside&&!seasonTools;tools.replaceChildren();
+    if(seasonTools)tools.append(h('div',{'aria-label':'Seizoen',role:'group'},SeasonLab.VIEWS.map(([id,label])=>h('button',{type:'button','data-view':id,'aria-current':SeasonLab.state.view===id?'page':null,onclick:()=>SeasonLab.open(id)},label))));
     function group(name,items){
       const section=h('section',{'aria-label':name},h('h6',{},name));
       for(const [id,label] of items){
