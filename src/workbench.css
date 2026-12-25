@@ -223,3 +223,9 @@
  #t-analysis .leg-overview .report-add{position:static;margin:0 10px 5px}
  .workstation .topbar button.sl-cloud-open{max-width:100px;overflow:hidden;white-space:nowrap}
 }
+
+/* Day report */
+ .day-sections{border:1px solid var(--line);border-radius:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;padding:10px 14px;margin:12px 0}
+ .day-sections label{display:flex;align-items:center;gap:8px;min-height:28px}
+ #t-report .studio-report-item .tbl td,#t-report .studio-report-item .tbl th{padding:3px 7px;font-size:11.5px}
+ #analysis-phase-count{white-space:nowrap}

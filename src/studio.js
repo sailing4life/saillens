@@ -9,9 +9,9 @@ const STUDIO=(()=>{
  const latest=()=>S()?.analysisVersions?.at(-1), current=()=>!!latest()&&SL.preparationKey(latest().input)===SL.preparationKey(WF.snapshot(false));
  let installing=false;
  function route(tab){if(!S())return tab; if(analytical.has(tab)){if(!current()){banner('Rond de voorbereiding af met ‘Sessie opslaan & analyseren’. Je eerdere report blijft bewaard.');return 'cal';}S().stage='analysis';}else if(prep.some(x=>x[0]===tab))S().stage='prepare';return tab;}
- function openAnalysis(target='analysis'){
+ function openAnalysis(target='analysis',after=null){
   if(!A.D)return show('setup');
-  if(current())return show(target);
+  if(current()){show(target);after?.();return;}
   const s=S(),needsBuild=!s.phaseBuild?.generated,rules={...SL.phaseDefaults(A.cfg),...s.phaseDraft};
   const go=(tab,label)=>button(label,()=>show(tab),true);
   let body;
@@ -23,12 +23,13 @@ const STUDIO=(()=>{
     start.disabled=true;
     try{
      if(needsBuild)generate(rules,false,true);
-     await publish(target);
+     await publish(target);after?.();
     }catch(error){start.disabled=false;message.textContent=error.message;}
    },true);
    const message=h('p',{role:'alert'});
    body=[help('Bekijk snelheid, VMG, wind, manoeuvres en polars. Je tijdselectie blijft actief.'),
     help(needsBuild?'SailLens maakt fases van '+rules.phaseLen+' s met '+rules.phaseGap+' s tussenruimte voor '+({all:'de hele sessie',racing:'races',training:'trainingen',selection:'de selectie'}[rules.scope])+'.':'De bestaande fases en beoordelingen blijven behouden.'),
+    needsBuild&&help('Alleen stabiel zeilen telt mee in de grafieken. De grenzen kun je daarna bij Fases aanpassen.'),
     help('De analyse bewaart de actieve correcties in een nieuwe versie.'),
     bar(start,button('Fase-instellingen',()=>show('review'))),message];
   }
@@ -50,8 +51,10 @@ const STUDIO=(()=>{
   });
   const time=button(r?tstr(r.start)+' – '+tstr(r.end):'Hele sessie',()=>PrepDesk.dialog('Tijdvak instellen',WF.selectionBar()),false,{class:r?'in-use':'',title:'Kies tijdvak of bewaar als A/B'});
   time.prepend(DeskUI.icon('clock'));
+  const total=A.D.phases.length,used=WF.filteredPhases(A.D.phases).length,quality=s.phaseBuild?.quality;
+  const count=button(used+' van '+total+' fases',()=>{show('review');const box=$('#phase-quality-filters');if(box)box.open=true;},false,{id:'analysis-phase-count',class:quality?'':'in-use',title:'Kwaliteitsfilter: '+qualityText(quality)+'. Klik om te wijzigen.'});
   c.prepend(h('div',{class:'analysis-strip noprint','aria-label':'Analysefilters',role:'group'},
-   time,fields,button('Filters wissen',()=>{WF.resetTime();A.filt={sails:'',leg:'',tack:'',day:''};apply({});})));
+   time,fields,count,button('Filters wissen',()=>{WF.resetTime();A.filt={sails:'',leg:'',tack:'',day:''};apply({});})));
  }
  async function publish(target='analysis'){const s=WF.snapshot();SL.validatePreparation(s,A.D);const signature=SL.preparationKey(s),versions=S().analysisVersions||(S().analysisVersions=[]),oldStage=S().stage,pushed=!latest()||SL.preparationKey(latest().input)!==signature;
   if(pushed)versions.push({number:(latest()?.number||0)+1,at:Date.now(),signature,input:SL.versionInput(s)});
@@ -97,11 +100,18 @@ const STUDIO=(()=>{
   const {D,cfg,rules:base}=phaseResult(rules);
   if(preview)return D.phases.length;
   const s=S(),build={generated:true,rules:base,ranges:D.phases.map(p=>({start:p.t,end:iT(p.i1)})),diagnostics:D.phaseDiagnostics,at:Date.now()};
-  if(s.phaseBuild?.quality)build.quality=SL.copy(s.phaseBuild.quality);
+  // Regenerating keeps the user's filters, including the choice to have none.
+  if(s.phaseBuild?.generated){if(s.phaseBuild.quality)build.quality=SL.copy(s.phaseBuild.quality);}
+  else{const quality=startQuality(D);if(Object.keys(quality).length)build.quality=quality;}
   A.cfg=cfg;s.phaseBuild=build;build.sourceKey=SL.eventKey(WF.snapshot(false));s.phaseDraft=SL.copy(base);if(!keepSelection)s.selections.analysis=null;s.reviewPage=0;
   WF.recompute(D);if(keepSelection)return;show('review');
-  banner(D.phases.length+' basisfases gemaakt. Kies kwaliteitsfilters en beoordeel de fases die je voor kalibratie wilt gebruiken.');
+  const used=A.D.phases.filter(WF.phaseMatches).length;
+  banner(D.phases.length+' basisfases gemaakt, '+(build.quality?used+' voldoen aan de kwaliteitsfilters en tellen mee in de analyse.':'zonder kwaliteitsfilter.'));
  }
+ const startQuality=D=>SL.defaultPhaseQuality(D.phases,S().profile?.phaseQuality||SL.steadyLimits);
+ const filterText={minBsp:v=>'BSP ≥ '+v+' kn',sdHdg:v=>'SD HDG ≤ '+v+'°',sdBsp:v=>'SD BSP ≤ '+v+' kn',sdTwa:v=>'SD TWA ≤ '+v+'°',sdTws:v=>'SD TWS ≤ '+v+' kn',
+  polMin:v=>'polar ≥ '+v+'%',polMax:v=>'polar ≤ '+v+'%',vmgMin:v=>'VMG ≥ '+v+'%',vmgMax:v=>'VMG ≤ '+v+'%',race:v=>'race '+v,sail:v=>v,mode:v=>v,tack:v=>v==='Port'?'BB':'SB'};
+ function qualityText(quality){return Object.entries(quality||{}).filter(([k])=>filterText[k]).map(([k,v])=>filterText[k](v)).join(' · ')||'geen kwaliteitsfilter';}
  function setPhaseQuality(filters){
   const s=S(),build=s.phaseBuild;
   if(!build?.generated)throw new Error('Maak eerst de basisfases.');
@@ -187,9 +197,12 @@ const STUDIO=(()=>{
   }},help('SD is de standaardafwijking binnen één fase. Laat een veld leeg om alle waarden toe te laten.'),
    h('div',{class:'form'},numericFields.map(([k,label])=>numeric(k,label)),Object.keys(phaseFilterLabels).map(category)),
    help('Elk actief meetfilter vereist data voor minstens 95% van de fase. VMG% vergelijkt aan en voor de wind de VMG met de target-VMG. Op een reach gebruikt het BSP ten opzichte van de polar.'),
-   feedback,bar(h('button',{type:'submit',class:'primary'},'Filters toepassen'),button('Filters wissen',()=>setPhaseQuality({}))));
+   feedback,bar(h('button',{type:'submit',class:'primary'},'Filters toepassen'),button('Standaardfilters',()=>setPhaseQuality(startQuality(D)),false,{title:'Alleen stabiel zeilen, met de grenzen van deze boot'}),button('Filters wissen',()=>setPhaseQuality({})),
+    button('Bewaar als bootstandaard',()=>{const b=WF.library.boats.find(x=>x.id===s.boatId);b.phaseQuality=SL.copy(s.phaseBuild.quality||{});b.revision++;WF.touch();feedback.textContent='Nieuwe sessies van deze boot starten met: '+qualityText(b.phaseQuality)+'.';},false,{title:'Bewaart de toegepaste filters voor nieuwe sessies'})));
   preview();
-  return h('details',{id:'phase-quality-filters',class:'phase-quality'},h('summary',{},'Kwaliteitsfilters'+(active?' · '+active+' actief':'')),form);
+  const used=D.phases.filter(WF.phaseMatches).length;
+  return h('div',{},h('p',{id:'phase-used',class:active?'':'wf-notice'},h('strong',{},used+' van '+D.phases.length+' fases tellen mee'),' · '+qualityText(applied)),
+   h('details',{id:'phase-quality-filters',class:'phase-quality'},h('summary',{},'Kwaliteitsfilters'+(active?' · '+active+' actief':'')),form));
  }
  function phaseControls(){
   const s=S(),c=$('#t-review');if(!A.D)return;
@@ -294,16 +307,22 @@ const STUDIO=(()=>{
   RaceTools.startLine(c,D,x);const cv=h('canvas'),lo=Math.max(D.i0,x.i-300),hi=Math.min(D.i1,x.i+60);c.append(card('Race '+x.race+' · bootsnelheid rond het startschot',cv,help('T=0 is het startschot. Zonder gelogde startlijngegevens doen we geen uitspraak over afstand tot de lijn of OCS.')));const vals=Array.from(D.ch.BSP.subarray(lo,hi)).filter(fin),p=plot(cv,{xr:[lo-x.i,hi-x.i],yr:[0,(SL.quant(vals,1)||1)*1.15],h:300,xl:'Seconden ten opzichte van het schot',yl:'BSP kn'});p.line(Array.from({length:hi-lo},(_,j)=>[lo+j-x.i,D.ch.BSP[lo+j]]),css('--s1'));p.c.strokeStyle=css('--s2');p.c.beginPath();p.c.moveTo(p.X(0),p.pt);p.c.lineTo(p.X(0),p.H-p.pb);p.c.stroke();
  }
  function tables(){const c=pane('summary'),ps=WF.filteredPhases(A.D.phases);c.append(card(ps.length+' fases in de gedeelde selectie',table(['Tijd','Race','Zeil','Boeg','Modus','BSP','TWS','TWA','VMG%'],ps.map(p=>[tstr(p.t),p.raceLeg,p.sails,p.tack,p.mode,f1(p.v.BSP,2),f1(p.v.TWS),f1(p.v.TWA),f1(p.v['VMG%'])])),button('Fases exporteren',()=>dl('SailLens-fases.csv',phasesCsv(ps)))));}
- function capture(section,tab,index){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');const clone=section.cloneNode(true);clone.querySelectorAll('.bar,.noprint,button,input,select,textarea').forEach(n=>n.remove());const originals=[...section.querySelectorAll('canvas')];let canvas=0;const blocks=[];
-  for(const n of clone.querySelectorAll('h3,h4,p,table,canvas,.kpi')){if(n.closest('table')&&n.tagName!=='TABLE')continue;if(n.tagName==='CANVAS'){const source=originals[canvas++];if(source)blocks.push({type:'image',src:source.toDataURL('image/png')});}else if(n.tagName==='TABLE')blocks.push({type:'table',rows:[...n.rows].map(r=>[...r.cells].map(c=>c.textContent))});else blocks.push({type:/^H/.test(n.tagName)?'heading':'text',text:n.classList.contains('kpi')?[...n.children].map(x=>x.textContent).join(' · '):n.textContent});}
+ const safeColour=/^(rgba?\([\d.,\s%/]+\)|#[0-9a-f]{3,8})$/i;
+ function sectionBlocks(section){const clone=section.cloneNode(true);clone.querySelectorAll('.bar,.noprint,button,input,select,textarea').forEach(n=>n.remove());const originals=[...section.querySelectorAll('canvas')];let canvas=0;const blocks=[];
+  for(const n of clone.querySelectorAll('h3,h4,p,table,canvas,.kpi')){if(n.closest('table')&&n.tagName!=='TABLE')continue;if(n.tagName==='CANVAS'){const source=originals[canvas++];if(source)blocks.push({type:'image',src:source.toDataURL('image/png')});}else if(n.tagName==='TABLE'){const rows=[...n.rows],styles=rows.map(r=>[...r.cells].map(c=>{const bg=c.style.backgroundColor;return (safeColour.test(bg)?bg:'')+(c.classList.contains('b')?'|b':'');})),block={type:'table',rows:rows.map(r=>[...r.cells].map(c=>c.textContent))};if(styles.some(r=>r.some(Boolean)))block.styles=styles;if(n.classList.contains('num'))block.num=true;blocks.push(block);}else blocks.push({type:/^H/.test(n.tagName)?'heading':'text',text:n.classList.contains('kpi')?[...n.children].map(x=>x.textContent).join(' · '):n.textContent});}
+  return blocks;
+ }
+ function captureBlocks(section){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');return {id:SL.uid(),at:Date.now(),note:'',version:latest().number,signature:latest().signature,filters:{},range:null,blocks:sectionBlocks(section).filter((b,i)=>i||b.type!=='heading')};}
+ function capture(section,tab,index){if(!current())throw new Error('Sla de bijgewerkte sessie eerst op als analyseversie.');const blocks=sectionBlocks(section);
   return {id:SL.uid(),at:Date.now(),title:section.querySelector('h3')?.textContent||TITLE[tab],note:'',tab,cardIndex:index,version:latest().number,signature:latest().signature,filters:SL.copy(S().analysisFilter||{}),range:SL.copy(S().selections.analysis),settings:SL.copy({...WF.snapshot().ui,viewport:S().viewport,view:A.view,cur:A.cur,distVariable:S().distVariable,distBasis:S().distBasis,dayChannels:S().dayChannels,plotVariable:S().plotVariable,startLines:S().startLines,startIndex:S().startIndex,slowThreshold:S().slowThreshold,selections:S().selections}),blocks};
  }
  function reportButtons(c){const sections=[...c.querySelectorAll('.card')].filter(n=>!n.parentElement.closest('.card')&&n.querySelector('h3')?.textContent!=='Selectie voor alle analyses');sections.forEach((section,index)=>{section.dataset.reportCard=String(index);section.append(button('Voeg toe aan report',safe(()=>{const item=capture(section,A.tab,index);(S().reportItems||=[]).push(item);WF.touch();chrome();banner('Toegevoegd aan report: '+item.title);}),false,{class:'report-add noprint'}));});}
- function renderBlocks(container,blocks){for(const b of blocks||[]){if(b.type==='image'&&/^data:image\/(png|jpeg);base64,/.test(b.src||''))container.append(h('img',{src:b.src,alt:'Vastgelegde grafiek',class:'report-image'}));else if(b.type==='table'&&Array.isArray(b.rows))container.append(table(b.rows[0]||[],b.rows.slice(1)));else if(['heading','text'].includes(b.type))container.append(h(b.type==='heading'?'h4':'p',{},b.text));}}
+ function renderBlocks(container,blocks){for(const b of blocks||[]){if(b.type==='image'&&/^data:image\/(png|jpeg);base64,/.test(b.src||''))container.append(h('img',{src:b.src,alt:'Vastgelegde grafiek',class:'report-image'}));else if(b.type==='table'&&Array.isArray(b.rows)){const cell=(v,style)=>{const [bg,bold]=String(style||'').split('|');return {t:v,s:safeColour.test(bg)?'background:'+bg:'',c:bold?'b':''};};container.append(table(b.rows[0]||[],b.rows.slice(1).map((r,i)=>b.styles?r.map((v,j)=>cell(v,b.styles[i+1]?.[j])):r),b.num?'num':''));}else if(['heading','text'].includes(b.type))container.append(h(b.type==='heading'?'h4':'p',{},b.text));}}
  function restoreSettings(item,exact=false){const settings=item.settings||{};S().analysisFilter=SL.copy(item.filters||{});S().selections.analysis=SL.copy(item.range||null);if(settings.selections)S().selections=SL.copy(settings.selections);for(const k of ['filt','cst','xst','st','fst','mnst','rst','est','pol','view','cur'])if(settings[k]!==undefined)A[k]=SL.copy(settings[k]);for(const k of ['distVariable','distBasis','dayChannels','plotVariable','startIndex','startLines','viewport','slowThreshold'])if(settings[k]!==undefined)S()[k]=SL.copy(settings[k]);else delete S()[k];A.ml={};}
  function reportState(item){const {history,...state}=SL.copy(item);return state;}
  function restoreReport(item){if(!item.history?.length)return;const previous=item.history.pop(),history=item.history;Object.assign(item,previous,{id:item.id,note:item.note,history});WF.touch();show('report');}
  function refreshReport(item){if(!current())throw new Error('Sla eerst een nieuwe analyseversie op.');
+  if(item.day){const next=DayReport.refresh(item),history=[...(item.history||[]),reportState(item)].slice(-1);Object.assign(item,next,{id:item.id,note:item.note,history});WF.touch();show('report');return;}
   const saved={filters:SL.copy(S().analysisFilter),range:SL.copy(S().selections.analysis),settings:SL.copy({...WF.snapshot().ui,view:A.view,cur:A.cur,viewport:S().viewport,slowThreshold:S().slowThreshold,selections:S().selections,distVariable:S().distVariable,distBasis:S().distBasis,dayChannels:S().dayChannels,plotVariable:S().plotVariable,startLines:S().startLines,startIndex:S().startIndex})};
   try{restoreSettings(item);show(item.tab);const cards=[...$('#t-'+item.tab).querySelectorAll('[data-report-card]')];const section=cards.find(c=>c.querySelector('h3')?.textContent===item.title);if(!section)throw new Error('Dit onderdeel is veranderd of niet beschikbaar. Voeg het gewenste analyseonderdeel opnieuw toe.');const next=capture(section,item.tab,+section.dataset.reportCard),history=[...(item.history||[]),reportState(item)];Object.assign(item,next,{id:item.id,note:item.note,history});WF.touch();}
   finally{restoreSettings(saved,true);show('report');}
@@ -322,13 +341,15 @@ const STUDIO=(()=>{
   ]),help('Alleen goedgekeurde referenties voeden de kalibratiemodellen. Ook overgeslagen manoeuvres blijven beschikbaar in de performanceanalyse.'),
    pending?button('Actieve kalibratie overnemen',()=>{S().draft=SL.copy(A.calib);S().preview=false;WF.touch();show('cal');}):null));
  }
+ const dayText=item=>(item.dayRacing?'Alleen tijdens races':'Hele sessie')+' · '+item.phases+' fases · '+(item.quality||'')+' · sessieversie '+item.version+' · '+new Date(item.at).toLocaleDateString('nl-NL');
  function report(){const c=pane('report'),s=S();if(!s){c.append(help('Open eerst een sessie.'));return;}s.reportItems||=[];const report=h('article',{class:'report studio-report'}),title=h('input',{value:s.reportTitle||s.name+' · debrief','aria-label':'Reporttitel',oninput:e=>{s.reportTitle=e.target.value;report.querySelector('h1').textContent=s.reportTitle;WF.touch();}});
-  c.append(bar(field('Reporttitel',title),button('Print / PDF',()=>window.print(),true),button('Download report HTML',()=>{const out=report.cloneNode(true);out.querySelectorAll('.noprint,button,input,textarea').forEach(n=>n.remove());const html='<!doctype html><meta charset="utf-8"><title>SailLens report</title><style>body{font:15px system-ui;max-width:1100px;margin:40px auto;padding:20px}img{max-width:100%}table{border-collapse:collapse;width:100%}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:left}section{margin:30px 0;break-inside:avoid}.muted{color:#526274}</style>'+out.outerHTML;dl('SailLens-report.html',html);}),button('Verwijderd onderdeel herstellen',()=>{const item=s.reportTrash?.pop();if(item){s.reportItems.push(item);WF.touch();show('report');}},false,{disabled:!s.reportTrash?.length})),report);
-  report.append(h('h1',{},s.reportTitle||s.name+' · debrief'),help(s.profile.name+' · '+s.reportItems.length+' geselecteerde onderdelen'),help('Grafieken en tabellen zijn vastgelegd bij toevoegen. Filters, tijdvak en sessieversie staan bij ieder onderdeel.'));
-  if(!s.reportItems.length)report.append(help('Je report is nog leeg. Open een analyse en kies bij een grafiek of tabel ‘Voeg toe aan report’.'),button('Naar analyses',()=>openAnalysis(),true,{class:'noprint primary'}));
+  const dayItems=s.reportItems.filter(i=>i.day);
+  c.append(bar(field('Reporttitel',title),button(dayItems.length?'Dagrapport vernieuwen…':'Dagrapport maken…',()=>DayReport.dialog(),!dayItems.length,{id:'day-report-open'}),button('Print / PDF',()=>window.print(),!!s.reportItems.length),button('Download report HTML',()=>{const out=report.cloneNode(true);out.querySelectorAll('.noprint,button,input,textarea').forEach(n=>n.remove());const html='<!doctype html><meta charset="utf-8"><title>SailLens report</title><style>body{font:15px system-ui;max-width:1100px;margin:40px auto;padding:20px}img{max-width:100%}table{border-collapse:collapse;width:100%;font-size:12px;margin:8px 0}.num td{text-align:right}.num td:first-child{text-align:left}.b{font-weight:600}td,th{padding:6px;border-bottom:1px solid #ddd;text-align:left}section{margin:30px 0;break-inside:avoid}.muted{color:#526274}</style>'+out.outerHTML;dl('SailLens-report.html',html);}),button('Verwijderd onderdeel herstellen',()=>{const item=s.reportTrash?.pop();if(item){s.reportItems.push(item);WF.touch();show('report');}},false,{disabled:!s.reportTrash?.length})),report);
+  report.append(h('h1',{},s.reportTitle||s.name+' · debrief'),help(dayItems.length?dayText(dayItems[0]):s.profile.name+' · '+s.reportItems.length+' onderdelen'),s.reportItems.length>dayItems.length?help('Zelf toegevoegde onderdelen tonen hun eigen filters, tijdvak en sessieversie.'):'');
+  if(!s.reportItems.length)report.append(help('Nog geen onderdelen. ‘Dagrapport maken’ vult het rapport met bins, verdelingen per boeg, tracks, rakken, targets en kalibratie. Daarna kun je er zelf grafieken aan toevoegen.'),bar(button('Dagrapport maken',()=>DayReport.dialog(),true),button('Naar analyses',()=>openAnalysis())));
   s.reportItems.forEach((item,i)=>{const sec=h('section',{class:'rsec studio-report-item'}),note=h('textarea',{class:'note noprint',placeholder:'Conclusie en actiepunt',value:item.note||'','aria-label':'Toelichting '+(i+1),oninput:e=>{item.note=e.target.value;text.textContent=item.note;WF.touch();}}),text=h('p',{class:'report-note'},item.note||'');note.value=item.note||'';
-   sec.append(h('h2',{},item.title),help('Sessieversie '+item.version+' · vastgelegd '+new Date(item.at).toLocaleString('nl-NL')+' · '+(item.range?dstr(item.range.start)+' – '+dstr(item.range.end):'hele sessie')),help('Filters: '+Object.entries(item.filters||{}).filter(([,v])=>v).map(([k,v])=>k+' = '+v).join(' · ')),item.signature!==latest()?.signature||!current()?h('p',{class:'wf-notice noprint'},'De voorbereiding of sessieversie is veranderd. Dit onderdeel bewaart het eerdere resultaat.'):'');renderBlocks(sec,item.blocks);sec.append(text,note,bar(button('Omhoog',()=>{[s.reportItems[i-1],s.reportItems[i]]=[item,s.reportItems[i-1]];WF.touch();show('report');},false,{disabled:i===0}),button('Omlaag',()=>{[s.reportItems[i+1],s.reportItems[i]]=[item,s.reportItems[i+1]];WF.touch();show('report');},false,{disabled:i===s.reportItems.length-1}),button('Vernieuwen met huidige sessieversie',safe(()=>refreshReport(item)),false,{disabled:!current()}),button('Vorige reportversie herstellen',()=>restoreReport(item),false,{disabled:!item.history?.length}),button('Verwijder onderdeel',()=>{(s.reportTrash||=[]).push(s.reportItems.splice(i,1)[0]);WF.touch();show('report');})));report.append(sec);});
-  if(s.analysisVersions?.length)c.append(card('Opgeslagen sessieversies',table(['Versie','Opgeslagen','Fases','Kalibratieversie',''],s.analysisVersions.map(v=>[v.number,new Date(v.at).toLocaleString('nl-NL'),v.input.phaseBuild?.ranges?.length||0,v.input.calibrationHistory.length,button('Open als aparte sessie',safe(()=>WF.openVersion(v.number)))]))));
+   sec.append(h('h2',{},item.title),...(item.day?[]:[help('Sessieversie '+item.version+' · vastgelegd '+new Date(item.at).toLocaleString('nl-NL')+' · '+(item.range?dstr(item.range.start)+' – '+dstr(item.range.end):'hele sessie')),help('Filters: '+Object.entries(item.filters||{}).filter(([,v])=>v).map(([k,v])=>k+' = '+v).join(' · '))]),item.signature!==latest()?.signature||!current()?h('p',{class:'wf-notice noprint'},'De voorbereiding of sessieversie is veranderd. Dit onderdeel bewaart het eerdere resultaat.'):'');renderBlocks(sec,item.blocks);sec.append(text,note,bar(button('Omhoog',()=>{[s.reportItems[i-1],s.reportItems[i]]=[item,s.reportItems[i-1]];WF.touch();show('report');},false,{disabled:i===0}),button('Omlaag',()=>{[s.reportItems[i+1],s.reportItems[i]]=[item,s.reportItems[i+1]];WF.touch();show('report');},false,{disabled:i===s.reportItems.length-1}),button('Vernieuwen met huidige sessieversie',safe(()=>refreshReport(item)),false,{disabled:!current()}),button('Vorige reportversie herstellen',()=>restoreReport(item),false,{disabled:!item.history?.length}),button('Verwijder onderdeel',()=>{(s.reportTrash||=[]).push(s.reportItems.splice(i,1)[0]);WF.touch();show('report');})));report.append(sec);});
+  if(s.analysisVersions?.length)c.append(h('div',{class:'noprint'},card('Opgeslagen sessieversies',table(['Versie','Opgeslagen','Fases','Kalibratieversie',''],s.analysisVersions.map(v=>[v.number,new Date(v.at).toLocaleString('nl-NL'),v.input.phaseBuild?.ranges?.length||0,v.input.calibrationHistory.length,button('Open als aparte sessie',safe(()=>WF.openVersion(v.number)))])))));
  }
  function init(){if(installing)return;installing=true;for(const [id,title]of [['pairreview','Kalibratieparen'],['daycharts','Tijdgrafieken'],['dist','Verdelingen'],['prestart','Prestart'],['replay','Replay']]){TITLE[id]=title;DAYONLY.add(id);if(!$('#t-'+id))$('#panes').append(h('div',{class:'tabpane',id:'t-'+id,hidden:''}));}
   R.replay=Replay.render;R.events=EventDesk.render;R.pairreview=pairs;R.daycharts=daycharts;R.dist=distributions;R.prestart=prestart;R.summary=tables;R.report=report;TITLE.review='Fases';TITLE.ml='Insights';TITLE.report='Rapport';TITLE.setup='Log';
@@ -336,5 +357,5 @@ const STUDIO=(()=>{
   const review=R.review;R.review=()=>{review();phaseControls();};
   for(const [id]of modules){const render=R[id];R[id]=()=>{const full=A.D;if(!full)return;try{if(id!=='prestart')A.D=filteredD();if(id==='analysis')render(full);else render();}finally{A.D=full;}const c=$('#t-'+id);analysisHeader(c);reportButtons(c);};}
  }
- return {init,route,chrome,publish,generate,setPhaseQuality,current,pairs,report,capture,refreshReport,restoreReport};
+ return {init,route,chrome,publish,generate,setPhaseQuality,qualityText,captureBlocks,openAnalysis,current,pairs,report,capture,refreshReport,restoreReport};
 })();

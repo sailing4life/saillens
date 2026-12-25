@@ -630,13 +630,13 @@ const WF = (() => {
         h('span',{class:'chip'},approved+' fases goedgekeurd voor kalibratie')),
       bar(field('Extra variabele',sel('review-variable',varList(),reviewVar,v=>{session.reviewVariable=v;show('review');})),
         btn('Fases CSV',()=>dl('SailLens-fases.csv',phasesCsv(list.map(x=>x.obj))),false,{disabled:!list.length}),
-        btn('Getoonde selectie goedkeuren',()=>{
-          for(const x of shown){
+        btn(list.length===1?'Deze fase goedkeuren':'Alle '+list.length+' fases goedkeuren',()=>{
+          for(const x of list){
             const r=session.reviews[x.key];
             if(!r?.invalid) session.reviews[x.key]={...x.range,...r,calibration:true,performance:r?.performance!==false,reason:r?.reason||'Handmatig goedgekeurd',updated:Date.now()};
           }
           touch();show('review');
-        },false,{disabled:!shown.length,title:'Keur de zichtbare fases op deze pagina goed voor kalibratie.'})),
+        },false,{id:'approve-phases',disabled:!list.length,title:'Keurt alle fases goed die aan de filters voldoen, ook op de volgende pagina’s. Ongeldige metingen blijven uitgesloten.'})),
       rows.length?table(['Fase · tijd','Vaarmodus','Boeg',...metricColumns.map(([name])=>name),'Status'],rows,'phase-results'):null,
       !list.length?help(candidates.length?'Geen fases voldoen aan deze filters. Verruim een grens of kies Filters wissen.':session.phaseBuild?.generated?'Geen fases binnen deze basisinstellingen. Controleer het tijdvak, de faseduur en de manoeuvremarges.':'Kies Fases maken om het log in vaste vensters te verdelen.'):null,
       bar(btn('Vorige',()=>{session.reviewPage=Math.max(0,page-1);show('review');},false,{disabled:page===0}),
@@ -1052,7 +1052,7 @@ const WF = (() => {
     timePanel(c); c.lastElementChild.style.order='0'; c.firstElementChild.style.order='-2';
     const matrix=Workbench.legOverview(comparisonData,A.D,session,threshold);
     matrix.style.order='-1';
-    comparison(c,comparisonData); notes(c);c.append(matrix,bar(btn('Maak debrief',()=>show('report'),true)));
+    comparison(c,comparisonData); notes(c);c.append(matrix,bar(btn('Dagrapport maken',()=>DayReport.dialog(),true)));
   }
   function comparison(c,data=A.D) {
     if (!session||!data) return;

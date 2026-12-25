@@ -185,7 +185,9 @@ function seasonImport(text, name) {
 }
 function addDay() {
   if (!A.D) return; if (A.demo) { banner('This is the example data. Load your own log first.', true); return; }
+  if (WF.session && !A.D.phases.length) { banner('Deze sessie heeft nog geen fases. Open eerst Analyse of maak ze bij Fases; daarna kun je de dag toevoegen.', true); return; }
   const data = {...A.D, phases: A.D.phases.filter(WF.phaseMatches)};
+  if (WF.session && !data.phases.length) { banner('Geen enkele fase voldoet aan de kwaliteitsfilters. Pas ze aan bij Fases voordat je de dag toevoegt.', true); return; }
   const r = withScope('day', () => calAll(data.phases, data.magVar));
   const rec = SL.dayRecord(data, meta(), { polar: A.files.polar || (data.polarSrc === 'log' ? 'Expedition targets' : data.polarSrc), files: A.files, calibration: A.calib, events: A.events, cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
   const build = WF.session?.phaseBuild;

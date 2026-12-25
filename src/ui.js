@@ -157,6 +157,8 @@ function trendControls(redraw, o) {
     field('Hide the rest', h('input', { type: 'checkbox', id: 'tr-hide', checked: T.hide ? '' : null, onchange: e => { T.hide = e.target.checked; redraw(); } })),
     field('Uncertainty band', h('input', { type: 'checkbox', id: 'tr-band', checked: T.band ? '' : null, onchange: e => { T.band = e.target.checked; redraw(); } }))].concat(o && o.resid ? [field('Take out TWS', h('input', { type: 'checkbox', id: 'tr-resid', checked: T.resid ? '' : null, onchange: e => { T.resid = e.target.checked; redraw(); } }))] : []);
 }
+/* A trend says nothing where nobody sailed: leave the line open across gaps wider than 15% of the axis. */
+function trendGaps(line, xs, width) { const s = xs.slice().sort((a, b) => a - b); return line.map(([x, y]) => { let below = -Infinity, above = Infinity; for (const v of s) { if (v <= x) below = v; else { above = v; break; } } return [x, fin(below) && fin(above) && above - below > width * .15 ? NaN : y]; }); }
 const isCol = c => c.startsWith('#') || c.startsWith('rgb');
 /* scatter of phases with a trend per group */
 function blkXY(c, o) {
@@ -172,9 +174,9 @@ function blkXY(c, o) {
   const sel = pts.filter(inSel), trends = [], lab = filt ? `${T.fvar} ≥ ${T.fmin}` : '';
   if (T.type !== 'None' && o.trend !== false) for (const k of ci.all) { const g = sel.filter(pt => ci.key(pt) === k); if (g.length < 6) continue; const gxs = g.map(gx), gys = g.map(gy), col = ci.col(k), l = SL.fitTrend(gxs, gys, T.type, 30); if (!l.length) continue;
     if (T.band && ci.all.length <= 4) { const bd = SL.trendBand(gxs, gys, T.type, 24, 50); if (bd.length) { const x = p.c, cl = v => Math.max(p.pt, Math.min(p.H - p.pb, p.Y(v))); x.fillStyle = alpha(isCol(col) ? col : css('--ink'), 0.16); x.beginPath(); bd.forEach((d, i) => { i ? x.lineTo(p.X(d[0]), cl(d[2])) : x.moveTo(p.X(d[0]), cl(d[2])); }); for (let i = bd.length - 1; i >= 0; i--) x.lineTo(p.X(bd[i][0]), cl(bd[i][1])); x.closePath(); x.fill(); } }
-    trends.push({ k, l, n: g.length, col }); }
+    trends.push({ k, l, n: g.length, col, drawn: trendGaps(l, gxs, xr[1] - xr[0]) }); }
   for (const pt of pts) { const on = inSel(pt), col = cvS ? cvS.col(pt.v[o.cvar]) : ci.col(ci.key(pt)); p.dot(gx(pt), gy(pt), on ? col : alpha(isCol(col) ? col : css('--muted'), 0.28), ptip(pt, `${xl} ${f1(gx(pt), 2)} · ${yl} ${f1(gy(pt), 2)}` + (cvS ? ` · ${o.cvar} ${f1(pt.v[o.cvar], 1)}` : '')), pt, pt.tack === 'Stbd', on ? 3 : 2.5); }
-  for (const t of trends) { p.line(t.l, t.col, 2.5); const mid = t.l[Math.floor(t.l.length / 2)], txt = [ci.all.length > 1 ? t.k : '', lab].filter(Boolean).join(' · '); if (txt && mid) p.label(txt, mid[0], mid[1], t.col, 'center'); }
+  for (const t of trends) { p.line(t.drawn, t.col, 2.5); const solid = t.drawn.filter(q => fin(q[1])), mid = solid[Math.floor(solid.length / 2)], txt = [ci.all.length > 1 ? o.names?.[t.k] || t.k : '', lab].filter(Boolean).join(' · '); if (txt && mid) p.label(txt, mid[0], mid[1], t.col, 'center'); }
   if (cvS) { const x = p.c, lw = 110, lx = p.W - p.pr - lw - 8, ly = p.pt + 6; x.fillStyle = alpha(css('--surface'), 0.85); x.fillRect(lx - 6, ly - 4, lw + 12, 36); for (let i = 0; i < lw; i++) { x.fillStyle = cvS.col(cvS.lo + i / lw * (cvS.hi - cvS.lo)); x.fillRect(lx + i, ly + 12, 1.5, 8); } x.fillStyle = css('--ink'); x.font = '600 10px ' + css('--font'); x.textAlign = 'left'; x.textBaseline = 'top'; x.fillText(o.cvar, lx, ly - 1); x.font = '10px ' + css('--font'); x.fillStyle = css('--ink2'); x.fillText(f1(cvS.lo, 0), lx, ly + 22); x.textAlign = 'right'; x.fillText(f1(cvS.hi, 0), lx + lw, ly + 22); }
   return { n: pts.length, nSel: sel.length, filt, lab, r: SL.corr(xs, ys), rs: SL.spearman(xs, ys), ci, trends, xl, yl, cvS: !!cvS };
 }

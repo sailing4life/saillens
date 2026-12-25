@@ -23,7 +23,7 @@ async function app(indexedDB=new IDBFactory()){
 test('complete demo workflow: review, draft/apply/revert, formulas, notes, reload and boat isolation',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');assert.equal(a.run('A.tab'),'replay');assert.equal(a.run('A.D.phases.length'),0);a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');assert.ok(a.run('A.D.phases.length')>100);
-  a.run("show('review')");await a.click('Getoonde selectie goedkeuren');assert.equal(a.run('SL.calibrationPhases(A.D,WF.session.reviews).length'),40);
+  a.run("show('review')");a.$('#approve-phases').click();await pause(30);assert.equal(a.run('SL.calibrationPhases(A.D,WF.session.reviews,WF.session.phaseBuild.quality).length'),a.run('A.D.phases.filter(WF.phaseMatches).length'));
   a.run("WF.session.selections.analysis={start:A.raw.t0+100000,end:A.raw.t0+500000};A.view={z:2,x:4,y:7};show('cal')");
   const before=a.run('A.D.ch.BSP[200]');a.fill('#draft-bspK','1.05');assert.equal(a.run('A.D.ch.BSP[200]'),before);
   await a.click('Voorstel vergelijken');assert.equal(a.run('A.D.ch.BSP[200]'),before);
@@ -66,13 +66,14 @@ test('phase preview, saved counts and upwind breakdown match across pages and sc
   assert.equal(a.$('dialog #phase-sdHdg'),null,'quality thresholds are applied to generated phases');
   assert.equal(rows.reduce((sum,r)=>sum+Number(r[3]),0),total);
   await a.click('Maak fases');assert.equal(a.run('A.D.phases.length'),total);
-  assert.equal(a.$('#phase-page-count').textContent,'1–40 van '+total);
+  const used=a.run('A.D.phases.filter(WF.phaseMatches).length');assert.ok(used>40&&used<total);
+  assert.equal(a.$('#phase-page-count').textContent,'1–40 van '+used);
   const list=[...a.w.document.querySelectorAll('#t-review .card')].find(e=>e.querySelector('h3')?.textContent==='Fasetabel');
   assert.match(list.textContent,/Vaarmodus/);assert.equal(list.querySelectorAll('tbody tr').length,40);
-  assert.equal(list.querySelector('tbody tr').cells[1].textContent,a.run('A.D.phases[0].mode'));
-  await a.click('Getoonde selectie goedkeuren');assert.match(a.$('#t-review').textContent,/40 fases goedgekeurd/);
+  assert.equal(list.querySelector('tbody tr').cells[1].textContent,a.run('A.D.phases.find(WF.phaseMatches).mode'));
+  a.$('#approve-phases').click();await pause(30);assert.ok(a.$('#t-review').textContent.includes(used+' fases goedgekeurd'),'approval covers every page');
   [...list.querySelectorAll('button')].find(b=>b.textContent==='Volgende').click();
-  assert.equal(a.$('#phase-page-count').textContent,'41–80 van '+total);
+  assert.equal(a.$('#phase-page-count').textContent,'41–80 van '+used);
   const applied=JSON.parse(a.run("JSON.stringify(SL.MODES.map(m=>{const p=A.D.phases.filter(w=>w.mode===m);return [m,p.filter(w=>w.tack==='Port').length,p.filter(w=>w.tack==='Stbd').length,p.length].map(String)}))"));
   assert.deepEqual(rows,applied);
   // A first sample near a mode boundary can differ from the mode of its whole phase.
@@ -125,6 +126,10 @@ test('post-generation quality filters keep phase boundaries, approvals and the p
   a.fill('#phase-phaseLen','30');a.fill('#phase-phaseGap','0');await a.click('Maak fases');
   const ranges=a.run('JSON.stringify(WF.session.phaseBuild.ranges)');
   assert.equal(a.run('A.D.phases.length'),8);
+  // New sessions start with steady-sailing limits; channels missing from the log get no limit.
+  assert.equal(a.$('#phase-quality-sdBsp').value,'0.6');
+  assert.match(a.$('#phase-used').textContent,/4 van 8 fases tellen mee/);
+  await a.click('Filters wissen');
   assert.equal(a.$('#phase-quality-sdBsp').value,'');
   assert.equal(a.$('#phase-quality-polMin').value,'');
   const filterCount=()=>a.$('#phase-match-count').textContent;
@@ -133,7 +138,7 @@ test('post-generation quality filters keep phase boundaries, approvals and the p
   a.fill('#phase-quality-sdBsp','0.5');a.fill('#phase-quality-sdHdg','2');await apply();
   assert.match(filterCount(),/4 van 8/);
   assert.equal(a.run('JSON.stringify(WF.session.phaseBuild.ranges)'),ranges);
-  await a.click('Getoonde selectie goedkeuren');
+  a.$('#approve-phases').click();await pause(30);
   assert.equal(a.run('SL.calibrationReferences(A.D,WF.session).stablePhases.length'),4);
   await a.run('STUDIO.publish()');
   const published=a.run('JSON.stringify(WF.session.analysisVersions[0].input.phaseBuild)');
@@ -150,6 +155,59 @@ test('post-generation quality filters keep phase boundaries, approvals and the p
    assert.equal(b.run('JSON.stringify(WF.session.analysisVersions[0].input.phaseBuild)'),published);
    assert.deepEqual(b.errors,[]);
   }finally{b.close();}
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('a new session analyses steady sailing only, and regenerating keeps a cleared filter',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');
+  // Half an hour of drifting head to wind: at a small angle BSP/polar looks fine, VMG% does not.
+  a.run(`for(let i=0;i<1800;i++){A.raw.ch.BSP[i]=2.2;A.raw.ch.TWA[i]=14;A.raw.ch.TWS[i]=9;}WF.recompute();STUDIO.generate(SL.phaseDefaults(A.cfg))`);
+  const drifting=a.run('A.D.phases.filter(p=>p.i<1700).length');assert.ok(drifting>30);
+  assert.equal(a.run('A.D.phases.filter(p=>p.i<1700&&WF.phaseMatches(p)).length'),0);
+  assert.ok(a.run('A.D.phases.filter(WF.phaseMatches).length')>80);
+  await a.run('STUDIO.publish()');
+  assert.equal(a.$('#analysis-phase-count').textContent,a.run('WF.filteredPhases(A.D.phases).length')+' van '+a.run('A.D.phases.length')+' fases');
+  a.run('STUDIO.setPhaseQuality({});STUDIO.generate(SL.phaseDefaults(A.cfg))');
+  assert.equal(a.run('WF.session.phaseBuild.quality'),undefined);
+  assert.equal(a.run('A.D.phases.filter(WF.phaseMatches).length'),a.run('A.D.phases.length'));
+  await a.click('Standaardfilters');assert.equal(a.run('A.D.phases.filter(p=>p.i<1700&&WF.phaseMatches(p)).length'),0);
+  await a.click('Bewaar als bootstandaard');assert.equal(a.run('WF.library.boats[0].phaseQuality.vmgMin'),70);
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('the day report fills itself, keeps notes on refresh and leaves filters, theme and own items alone',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
+  a.run("show('dist')");await a.click('Voeg toe aan report');
+  a.run("WF.session.analysisFilter={tack:'Port'};show('analysis')");await a.click('Dagrapport maken');
+  assert.equal(a.$('#day-scope').value,'race');a.$('#day-report-make').click();await pause(120);
+  assert.equal(a.run('A.tab'),'report');
+  const items=()=>JSON.parse(a.run('JSON.stringify(WF.session.reportItems.map(i=>({id:i.id,day:i.day,note:i.note,title:i.title,types:i.blocks.map(b=>b.type)})))'));
+  const first=items(),keys=first.map(i=>i.day);
+  for(const k of ['day','bins','dist-upwind','dist-downwind','track-target','legs','targets-upwind','xy-upwind','best-downwind','cal'])assert.ok(keys.includes(k),k);
+  assert.equal(first.at(-1).day,undefined,'own items follow the day report');
+  assert.ok(first.every(i=>i.types.length));
+  const bins=JSON.parse(a.run("JSON.stringify(WF.session.reportItems.find(i=>i.day==='bins').blocks.filter(b=>b.type==='table')[0])"));
+  const counted=bins.rows.slice(1).flatMap(r=>r.slice(1)).reduce((n,v)=>n+Number(v||0),0);
+  assert.equal(counted,a.run("A.D.phases.filter(p=>WF.phaseMatches(p)&&p.race).length"),'both tacks, races only, quality filter applied');
+  assert.equal(a.run('WF.session.analysisFilter.tack'),'Port');assert.equal(a.run('A.D.phases.length'),a.run('WF.session.phaseBuild.ranges.length'));
+  assert.equal(a.w.document.querySelector('.day-capture'),null);assert.ok(a.run('STUDIO.current()'));
+  a.run("WF.session.reportItems.find(i=>i.day==='legs').note='Rak 2 te hoog gevaren';show('report')");
+  a.$('#day-report-open').click();await pause(20);a.$('#day-report-make').click();await pause(120);
+  const again=items();assert.equal(again.length,first.length);assert.equal(again.find(i=>i.day==='legs').note,'Rak 2 te hoog gevaren');
+  assert.equal(again.find(i=>i.day==='legs').id,first.find(i=>i.day==='legs').id);
+  a.run("STUDIO.refreshReport(WF.session.reportItems.find(i=>i.day==='bins'))");assert.equal(items().length,first.length);
+  a.run('SL.validateSession(WF.snapshot())');
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('a day without phases is not added to the season',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run('A.demo=false;addDay()');
+  assert.equal(a.run('A.S.days.length'),0);assert.match(a.$('#banner').textContent,/nog geen fases/);
+  a.run('STUDIO.generate(SL.phaseDefaults(A.cfg));addDay()');
+  assert.equal(a.run('A.S.days[0].phases.length'),a.run('A.D.phases.filter(WF.phaseMatches).length'));
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
@@ -390,7 +448,7 @@ test('a BSP draft updates wind diagnostics on approved windows and becomes the a
  const a=await app();try{
   await a.click('Bekijk voorbeeld');
   a.run("STUDIO.generate(SL.phaseDefaults(A.cfg));show('review')");
-  await a.click('Getoonde selectie goedkeuren');
+  a.$('#approve-phases').click();await pause(30);
   a.run(`const pair=A.D.mans.filter(m=>m.type==='Tack').map(m=>RaceTools.suggest(A.D,m,WF.session)).find(p=>p.suggested);
     WF.session.manoeuvrePairs[pair.key]={...pair,approved:true};show('cal');`);
   const ranges=()=>a.run('JSON.stringify([WF.session.phaseBuild.ranges,WF.session.manoeuvrePairs])');
@@ -535,8 +593,8 @@ test('BSP means use the selected tack, physical sensor, current and draft',async
     ch.SOG=Float64Array.from(ch.TWA,v=>v<0?5.5:9.5);
     ch.COG.fill(90);
     ch['BSP Bsp']=ch.BSP.slice();ch['BSP Sb']=ch.BSP.slice();
-    WF.recompute();STUDIO.generate({...SL.phaseDefaults(A.cfg),polMin:0,polMax:300});show('review');`);
-  await a.click('Getoonde selectie goedkeuren');
+    WF.recompute();STUDIO.generate({...SL.phaseDefaults(A.cfg),polMin:0,polMax:300});STUDIO.setPhaseQuality({sdBsp:.1});show('review');`);
+  a.$('#approve-phases').click();await pause(30);
   a.run("show('cal')");
   a.fill('#cal-current-source','manual');a.fill('#cal-current-set','90');a.fill('#cal-current-drift','0.5');
   const box='#cal-delta-speed', summary='#cal-bsp-means';
@@ -575,7 +633,7 @@ test('current diagnostics share the session current, sensor mapping and a revers
   a.run(`A.raw.ch['BSP active']=new Float64Array(A.raw.n).fill(1);
     A.raw.ch['BSP Bsp']=A.raw.ch.BSP.slice();A.raw.ch['BSP Sb']=A.raw.ch.BSP.slice();
     WF.recompute();STUDIO.generate(SL.phaseDefaults(A.cfg));show('review');`);
-  await a.click('Getoonde selectie goedkeuren');
+  a.$('#approve-phases').click();await pause(30);
   a.run("show('cal')");
   const box='#cal-delta-speed', sel=name=>a.$(box+' select[aria-label="'+name+'"]');
   assert.equal(sel('Horizontale as').value,'bsp');
@@ -615,7 +673,7 @@ test('bulk TWA suggestions require reviewed local pairs and cannot stack on a dr
     A.events=null;A.polar=null;WF.recompute();
     WF.applyCalibration({...SL.CAL0,twa:[{tws:10,up:1,dn:7},{tws:15,up:1,dn:5}]});
     STUDIO.generate(SL.phaseDefaults(A.cfg));show('review');`);
-  await a.click('Getoonde selectie goedkeuren');
+  a.$('#approve-phases').click();await pause(30);
   a.run("show('cal')");
   const read=()=>JSON.parse(a.run('JSON.stringify(WF.session.draft.twa)'));
   const original=read();

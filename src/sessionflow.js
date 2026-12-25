@@ -30,6 +30,21 @@
     }
     return true;
   }
+  /* Starting filters for a new session: steady sailing only. Drifting, waiting and luffing before a start score well on
+     BSP/polar at small angles, so VMG% is needed as well. The limits sit below every phase in the reference RaceReplay
+     database (lowest 85% VMG, 90% polar) so that poor sailing stays in the analysis. */
+  const steadyLimits = {minBsp:2, sdTwa:6, sdBsp:.6, sdTws:2, polMin:70, polMax:140, vmgMin:70};
+  function defaultPhaseQuality(phases, limits = steadyLimits) {
+    const out = {};
+    for (const [key,field,channel] of qualityLimits) {
+      const limit = limits?.[key];
+      if (limit == null || limit === '') continue;
+      // A limit on a channel this log hardly has would reject everything without saying anything about the sailing.
+      const measured = phases.filter(p=>finite(p[field]?.[channel]) && p.coverage?.[channel] >= .95).length;
+      if (measured >= phases.length/2 && measured) out[key] = limit;
+    }
+    return out;
+  }
   function windowPhase(D,r,minSeconds=5) {
     if (!r || !finite(r.start)||!finite(r.end)||r.end<=r.start) return null;
     const i=Math.round((r.start-D.raw.t0)/1000), i1=Math.round((r.end-D.raw.t0)/1000);
@@ -142,5 +157,5 @@
   function versionInput(s) { const {analysisVersions,reportItems,reportTrash,...input}=copy(s); return input; }
   function pendingCalibration(s) { return !!s.draft && JSON.stringify(s.draft)!==JSON.stringify(s.calib); }
   function validatePreparation(s,D) { if(!D)throw new Error('Importeer eerst een log.');if(!s.phaseBuild?.generated)throw new Error('Maak eerst fases met je gekozen criteria.');if(s.phaseBuild.sourceKey!==eventKey(s))throw new Error('De events of broninstellingen zijn gewijzigd. Maak de fases opnieuw.');if(pendingCalibration(s))throw new Error('Er staat een niet-toegepast kalibratievoorstel. Pas het toe of neem de actieve kalibratie over voordat je opslaat.');if(s.calibrationChanged)throw new Error('Splits de sessie eerst op een constante instrumentkalibratie.'); }
-  Object.assign(SL,{windPairEvidence,addTableResidual,phaseDefaults,phaseKeys,phaseBaseKeys,phaseMatchesQuality,eventKey,preparationKey,sampleMatches,windowPhase,phaseBuild,pairKey,defaultPair,inspectPair,approvedPairs,calibrationReferences,versionInput,pendingCalibration,validatePreparation});
+  Object.assign(SL,{windPairEvidence,addTableResidual,phaseDefaults,phaseKeys,phaseBaseKeys,phaseMatchesQuality,defaultPhaseQuality,steadyLimits,eventKey,preparationKey,sampleMatches,windowPhase,phaseBuild,pairKey,defaultPair,inspectPair,approvedPairs,calibrationReferences,versionInput,pendingCalibration,validatePreparation});
 })();
