@@ -243,9 +243,10 @@ test('unblurred edits survive saving, calibration comparison and reload',async()
   assert.equal(a.$('#draft-awaOff').value,'1.5');assert.equal(a.run('A.calib.awaOff'),0);
   assert.equal(a.run('WF.session.draft.awaOff'),1.5);
   await a.run('WF.persist()');
-  await a.click('Boten & sessies');await a.run('WF.persist()');
+  await a.click('Sessies');await a.run('WF.persist()');
   const b=await app(a.indexedDB);try{
-   await b.click('Open sessie');assert.equal(b.run('A.tab'),'cal');
+   b.$('.open-session').click();for(let n=0;n<100&&b.run('A.tab')!=='analysis';n++)await pause(10);
+   assert.equal(b.run('A.tab'),'analysis');assert.match(b.$('#t-analysis .wf-notice').textContent,/kalibratievoorstel/);await b.click('Kalibratie bekijken');assert.equal(b.run('A.tab'),'cal');
    assert.equal(b.run('WF.session.name'),'Invoer zonder blur');
    assert.equal(b.run('WF.session.draft.awaOff'),1.5);
    assert.equal(b.errors.length,0);
@@ -255,7 +256,7 @@ test('unblurred edits survive saving, calibration comparison and reload',async()
 test('explicit phases, pair review, immutable reports and new saved versions',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');assert.equal(a.run('A.D.phases.length'),0);
-  a.run("show('analysis')");assert.equal(a.run('A.tab'),'cal');
+  a.run("show('analysis')");assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.analysisVersions?.length||0'),0);
   a.run("show('events')");await a.click('+ Event');assert.ok(a.$('#event-time'));a.fill('#event-kind','MiscEvent');a.fill('#event-note','Controle moment');await a.click('Event toevoegen');
   assert.ok(a.run("A.events.events.some(e=>e.comments==='Controle moment')"));
   a.run("STUDIO.generate({...SL.phaseDefaults(A.cfg),scope:'racing'})");
@@ -346,7 +347,7 @@ test('late RaceLogger import maps clock, full sail state and race boundaries to 
     tag('13:59:55','RaceStartGun','4'),tag('13:59:56','SailsUp','M1;J&amp;2;;'),tag('14:02:00','RaceMark','1'),tag('14:03:00','SailsUp','M1(1);;SS;A2'),tag('14:05:00','RaceFinish','4')
   ].join('')+'</events><annotations><item custom="keep" /></annotations></daysail>';
   a.w.logFile={name:'training.csv',text:async()=>rows.join('\n')};a.w.evFile={name:'training.ev.xml',text:async()=>xml};
-  await a.run('WF.importFiles([logFile])');await a.click('+ Event');a.fill('#event-note','Before import');await a.click('Event toevoegen');
+  await a.run('WF.importFiles([logFile])');assert.equal(a.run('A.tab'),'analysis');await a.click('Events toevoegen');await a.click('+ Event');a.fill('#event-note','Before import');await a.click('Event toevoegen');
   await a.run('WF.importFiles([evFile])');
   assert.equal(a.run("A.D.L.list.find(e=>e.comments==='Before import').i"),0);
   assert.equal(a.run('A.D.L.race[0]'),4);assert.equal(a.run('A.D.L.leg[119]'),1);assert.equal(a.run('A.D.L.leg[120]'),2);
@@ -709,7 +710,7 @@ test('replay opens before phase generation, compares legs and carries selection 
   assert.notEqual(r3,r1);
   await a.click('Grafieken');a.fill('#replay-channel-3','Heel');await a.click('Toepassen');
   assert.equal(a.run('WF.session.replayChannels.join()'),'BSP,TWS,Heel');
-  await a.click('Analyse');
+  await a.click('Overzicht');
   for(let n=0;n<100&&a.run('A.tab')!=='analysis';n++)await pause(10);
   assert.equal(a.run('A.tab'),'analysis');
   assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),r3);
@@ -748,6 +749,7 @@ test('two reversed map clicks select the inclusive sample range and replay follo
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);
   assert.equal(a.$('#replay-track-select').getAttribute('aria-pressed'),'false');
   await a.run('WF.persist()');a.run("show('home')");await a.click('Replay');
+  for(let n=0;n<100&&a.run('A.tab')!=='replay';n++)await pause(10);
   assert.equal(a.run('A.tab'),'replay');
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);assert.deepEqual(a.errors,[]);
  }finally{a.close();}
@@ -821,8 +823,6 @@ test('home preview has no side effects and the workspace keeps the selected leg 
   assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'home');
   await a.click('Bekijk voorbeeld');await a.click('R1 · 1');
   const range=a.run('JSON.stringify(WF.session.selections.analysis)');
-  const wasCompact=a.$('body').classList.contains('compact');
-  a.$('#toggle-rail').click();assert.equal(a.$('body').classList.contains('compact'),!wasCompact);
   a.fill('#trace-profile','Wind');assert.equal(a.run('WF.session.replayChannels.join()'),'TWS,TWD,TWA,HDG');
   await a.click('Metingen');
   const first=a.$('.meter-grid tbody tr'),avg=first.cells[2].textContent;
@@ -849,7 +849,7 @@ test('jump to a specialist view via search, keep preparation checks and reset fi
   a.$('.view-results button').click();
   for(let n=0;n<100&&a.run('A.tab')!=='perf';n++)await pause(10);
   assert.equal(a.run('A.tab'),'perf');assert.equal(a.$('dialog[open]'),null);assert.match(a.$('#banner').textContent,/fases van 30 s gemaakt/);
-  assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'analysis');
+  assert.equal(a.$('#session-nav [aria-current]').dataset.stage,'perf');
   assert.equal(a.$('#analysis-tools [aria-current]').dataset.tab,'perf');
   a.fill('#analysis-tack','Port');
   assert.equal(a.$('.analysis-strip #analysis-tack.in-use').value,'Port');
@@ -881,8 +881,8 @@ test('first session accepts a log together with the boat name',async()=>{
   Object.defineProperty(picker,'files',{value:[{name:'first.csv',text:async()=>log}]});
   picker.dispatchEvent(new a.w.Event('change',{bubbles:true}));
   a.fill('#new-boat-name','Trial 1');await a.click('Boot toevoegen');
-  for(let n=0;n<100&&a.run('A.tab')!=='replay';n++)await pause(10);
-  assert.equal(a.run('A.tab'),'replay');assert.equal(a.run('A.raw.n'),120);
+  for(let n=0;n<100&&a.run('A.tab')!=='analysis';n++)await pause(10);
+  assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('A.raw.n'),120);
   assert.equal(a.run('WF.session.profile.name'),'Trial 1');
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
@@ -916,8 +916,8 @@ test('shared mode wins over local modes, and clearing filters restores the whole
   a.run('STUDIO.generate(SL.phaseDefaults(A.cfg),false,true)');await a.run('STUDIO.publish()');
   await a.click('Filters wissen');
   assert.equal(a.run('WF.session.viewport'),null);
-  await a.click('Snelheid & VMG');
-  assert.ok(a.$('#pf-mode'));
+  await a.click('Analyse');
+  assert.equal(a.run('A.tab'),'perf');assert.ok(a.$('#pf-mode'));
   a.fill('#analysis-mode','Downwind');
   assert.equal(a.$('#pf-mode'),null);
   assert.ok(a.$('#t-perf canvas'));
@@ -931,14 +931,14 @@ test('shared mode wins over local modes, and clearing filters restores the whole
 test('viewing calibration suggestions keeps the saved analysis current until an actual decision',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
-  await a.click('Replay');await a.click('Kalibratieparen');
+  await a.click('Kalibratie');await a.click('Kalibratieparen');
   assert.ok(a.$('#pair-before-start'));
   await a.click('Volgende manoeuvre');
   assert.ok(a.run('STUDIO.current()'));
-  await a.click('Analyse');
+  await a.click('Overzicht');
   assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.viewport'),null);
   assert.equal(a.run('WF.session.analysisVersions.length'),1);
-  await a.click('Replay');await a.click('Kalibratieparen');await a.click('Afwijzen & volgende');
+  await a.click('Kalibratie');await a.click('Kalibratieparen');await a.click('Afwijzen & volgende');
   assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('Object.values(WF.snapshot().manoeuvrePairs).filter(p=>p.rejected).length'),1);
   await a.click('Besluit herstellen');assert.equal(a.run('STUDIO.current()'),true);
@@ -962,18 +962,13 @@ test('saved comparison counts valid samples, wraps TWD deltas and tolerates miss
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
-test('mobile drawer returns focus on escape, and resizing keeps the debrief draft',async()=>{
+test('resizing keeps the debrief draft',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');
   a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
   a.run("show('analysis')");
   a.fill('#debrief-note','Tack 3 opnieuw bekijken');
-  a.w.matchMedia=q=>({matches:q.includes('850px'),addEventListener(){}});
-  const toggle=a.$('#toggle-rail'),work=a.$('.work');
-  toggle.click();assert.equal(work.inert,true);
-  assert.equal(a.w.document.activeElement,a.$('#find-view'));
-  a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-  assert.equal(work.inert,false);assert.equal(a.w.document.activeElement,toggle);
+  const work=a.$('.work');
   Object.defineProperty(work,'clientWidth',{value:600});
   a.w.dispatchEvent(new a.w.Event('resize'));await pause(240);
   assert.equal(a.$('#debrief-note').value,'Tack 3 opnieuw bekijken');
@@ -991,19 +986,19 @@ test('filtered race overview ignores unrelated replay zoom and opens the right l
   assert.equal(+a.$('#t-analysis input[aria-label="Tijdcursor"]').min,blocks[0].lo);
   assert.equal(a.run('A.cur'),blocks[0].lo);
   assert.equal(a.$('.leg-matrix tbody').rows.length,blocks.length);
-  assert.equal(a.$('#analysis-tools').querySelectorAll('button').length,12);
-  assert.ok(a.$('#wf-flow button[data-tab=setup]'));
+  assert.ok(a.$('#analysis-tools').hidden);
+  assert.equal(a.$('#session-nav').querySelectorAll('button').length,5);assert.ok(a.$('#session-files-open'));
   a.$('.leg-matrix .leg-open').click();
   assert.equal(a.run('A.tab'),'replay');
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[blocks[0].lo,blocks[0].hi]);
   assert.equal(a.run('WF.session.replayRace'),'2');
-  assert.ok(a.$('#analysis-tools').hidden);
+  assert.deepEqual([...a.$('#analysis-tools').querySelectorAll('button')].map(b=>b.dataset.tab),['replay','events','review']);
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
 test('replay keeps independent chart and polar controls and supports a session shortcut',async()=>{
  const a=await app();try{
-  await a.click('Bekijk voorbeeld');await a.click('Boten & sessies');
+  await a.click('Bekijk voorbeeld');await a.click('Sessies');
   a.$('.home-legs button').click();
   assert.equal(a.run('WF.rangeIndices()[0]'),300);
   const selected=a.run('JSON.stringify(WF.session.selections)');
@@ -1025,7 +1020,7 @@ test('polar preview, validation, session override and future boat default are in
   };
   await a.click('Bekijk voorbeeld');
   const original=a.run('A.D.ch.Target_BSP[400]');
-  assert.equal(a.$('#polar-control span').textContent,'Polar & targets');
+  assert.equal(a.$('#polar-control span').textContent,'Polar');
   a.$('#polar-control').click();assert.ok(a.$('.polar-preview canvas'));
   await load('nonsense','bad.pol');
   assert.ok(a.$('.polar-manager footer button').disabled);
@@ -1037,7 +1032,7 @@ test('polar preview, validation, session override and future boat default are in
   const after=a.run('A.D.ch.Target_BSP[400]');
   assert.notEqual(after,original);assert.equal(a.run('A.files.polar'),'custom.pol');
   assert.equal(a.run('WF.library.boats[0].polar'),null);
-  await a.click('Bootinstellingen');await a.click('Polar toevoegen');
+  await a.click('Boten');await a.click('Polar toevoegen');
   await load('6 40 5 100 6 150 5\n18 40 7 100 8 150 7','default.pol');
   await a.click('Opslaan voor nieuwe sessies');
   assert.equal(a.run('A.D.ch.Target_BSP[400]'),after);
@@ -1063,4 +1058,51 @@ test('an event file whose clock does not fit the log is placed by its turns, in 
    assert.deepEqual(a.errors,[]);
   }finally{a.close();}
  }
+});
+
+/* A day of sailing with a start, a tack and a mark, as Expedition and RaceReplay would write it. */
+const dayFiles=(day,{polar='',name}={})=>{
+ const base=Date.UTC(2026,4,day,10),rows=['Time,BSP,TWA,TWS,HDG'];
+ for(let i=0;i<900;i++)rows.push(new Date(base+i*1000).toISOString()+','+(7+Math.sin(i/40)/5).toFixed(2)+','+(i<450?-44:44)+',12,'+(i<450?94:6));
+ const d='2026-05-'+String(day).padStart(2,'0'),tag=(time,type,attribute)=>`<event date="${d}" time="${time}" type="${type}" attribute="${attribute}" comments="" />`;
+ const xml=`<daysail><utc_offset><event_file hours="0"/><log_file hours="0"/></utc_offset><date val="${d}"/><boat val="Testboot"/><events utc_offset_hours="0">`+tag('10:01:00','RaceStartGun','1')+tag('10:14:00','RaceMark','1')+'</events></daysail>';
+ const file=(n,t)=>({name:n,size:t.length,text:async()=>t});
+ return {log:file(name||'log-2026May'+String(day).padStart(2,'0')+'.csv',rows.join('\n')),ev:file(day+'.ev.xml',xml)};
+};
+const until=async(fn,what)=>{for(let n=0;n<600;n++){if(await fn())return;await pause(20);}throw new Error('Timed out waiting for '+what);};
+test('a folder becomes one session per day, prepared and in the season, and is not loaded twice',async()=>{
+ const a=await app();try{
+  const one=dayFiles(11),two=dayFiles(12),copy=dayFiles(12,{name:'log-2026May12_test.csv'}),loose=dayFiles(13,{name:'log_extra.csv'});
+  a.w.folder=[one.log,one.ev,two.log,two.ev,copy.log,loose.log];
+  a.run('FolderImport.review(folder)');await until(()=>a.$('.folder-days table'),'the plan');
+  assert.equal(a.$('.folder-days tbody').rows.length,2);assert.match(a.$('.folder-dialog').textContent,/1 logs zonder datum/);
+  a.fill('#folder-boat','Testboot');await a.click('2 dagen laden');
+  await until(()=>/^2 dagen geladen/.test(a.$('.folder-dialog [role=status]').textContent),'both days');
+  await a.click('Sluiten');
+  assert.equal(a.run('WF.library.sessions.length'),2);assert.equal(a.run('WF.library.boats.length'),1);
+  assert.equal(a.run('A.S.days.map(d=>d.date).join()'),'2026-05-11,2026-05-12');
+  assert.equal(a.run('new Set(A.S.days.map(d=>d.session)).size'),2);
+  a.run('FolderImport.review(folder)');await until(()=>a.$('.folder-days table'),'the plan again');
+  assert.equal(a.$('.folder-days tbody').querySelectorAll('input:checked').length,0);
+  await a.click('Sluiten');assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('the season follows a session, respects a removed day and forgets a deleted session',async()=>{
+ const a=await app();try{
+  const one=dayFiles(11);a.w.day=[one.log,one.ev];
+  a.fill('#new-boat-name','Testboot');await a.click('Boot toevoegen');await a.run('WF.importFiles(day)');
+  assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('A.S.days.length'),1);assert.equal(a.run('STUDIO.current()'),true);
+  // A changed race start is worked into the phases and the season without a question.
+  const before=a.run('A.S.days[0].phases.length');
+  a.run("A.events.events[0].tl+=300000;WF.recompute();WF.touch()");await a.run("STUDIO.openAnalysis('analysis')");
+  assert.equal(a.run('STUDIO.current()'),true);assert.equal(a.run('A.S.days.length'),1);assert.ok(before>0);
+  a.run("show('season')");await a.click('Verwijderen');assert.equal(a.run('A.S.days.length'),0);
+  a.run('seasonSync()');assert.equal(a.run('A.S.days.length'),0);assert.equal(a.run('WF.seasonMissing().length'),0);
+  a.run('WF.library.seasonSkip=[];');a.run("show('season')");await a.click('Toevoegen');await until(()=>a.run('A.S.days.length')===1&&a.run('A.tab')==='season','the day back in the season');
+  a.run("show('setup')");await a.click('Sessie verwijderen…');assert.equal(a.run('WF.library.sessions.length'),1);
+  await a.click('Sessie verwijderen');await until(()=>a.run('WF.library.sessions.length')===0,'removal');
+  assert.equal(a.run('A.S.days.length'),0);assert.equal(a.run('A.tab'),'home');
+  const b=await app(a.indexedDB);try{assert.equal(b.run('WF.library.sessions.length'),0);assert.deepEqual(b.errors,[]);}finally{b.close();}
+  assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
 });

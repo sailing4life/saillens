@@ -15,8 +15,8 @@ const FolderImport = (() => {
     const boatName = h('input', {id: 'folder-boat', 'aria-label': 'Boot', list: 'folder-boats'});
     const dlg = h('dialog', {class: 'desk-dialog folder-dialog', 'aria-label': 'Map laden'}, h('div', {class: 'bar'}, h('h3', {}, 'Map laden'), close),
       status, h('div', {class: 'form'}, field('Boot', boatName), h('datalist', {id: 'folder-boats'}, WF.library.boats.map(b => h('option', {value: b.name})))), body, h('div', {class: 'bar'}, start));
-    let running = false, stop = false;
-    const finish = () => { if (running) { stop = true; status.textContent = 'Stopt na deze dag…'; return; } dlg.remove(); busy = false; show(A.tab); };
+    let running = false, stop = false, rows;
+    const finish = () => { if (running) { stop = true; status.textContent = 'Stopt na deze dag…'; return; } dlg.remove(); busy = false; banner(''); show(rows?.some(r => r.done) ? 'home' : A.tab); };
     close.onclick = finish; dlg.addEventListener('cancel', e => { e.preventDefault(); finish(); });
     document.body.append(dlg); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
     let plan;
@@ -25,7 +25,7 @@ const FolderImport = (() => {
     const own = WF.library.boats.filter(b => !b.example);
     boatName.value = own.find(b => b.name.trim().toLowerCase() === plan.boat.trim().toLowerCase())?.name || (own.length === 1 && !plan.boat ? own[0].name : plan.boat);
     if (!plan.days.length) { status.textContent = 'Geen logs gevonden met een naam als log-2026May11.csv. Losse logs laad je bij een sessie.'; return; }
-    const rows = plan.days.map(d => ({...d, box: h('input', {type: 'checkbox', 'aria-label': dayLabel(d.day)}), note: h('span')}));
+    rows = plan.days.map(d => ({...d, box: h('input', {type: 'checkbox', 'aria-label': dayLabel(d.day)}), note: h('span')}));
     const known = () => { const boat = own.find(b => b.name.trim().toLowerCase() === boatName.value.trim().toLowerCase()); return WF.knownDays(boat?.id, boatName.value); };
     function mark() {
       const days = known();

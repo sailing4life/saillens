@@ -184,11 +184,9 @@ function seasonImport(text, name) {
   let days, importedName; if (/^\s*\{/.test(text.replace(/^\uFEFF/, ''))) { const o = JSON.parse(text.replace(/^\uFEFF/, '')); if (o.app !== 'SailLens' || !Array.isArray(o.days) || (o.version != null && ![1, 2].includes(o.version))) throw new Error('Dit seizoensbestand wordt niet ondersteund.'); days = o.days; importedName = o.name; } else days = SL.seasonFromPhaseCsv(text);
   const r = SL.seasonMerge(A.S, days); if (importedName && (!A.S.days.length || A.S.name === 'Season')) A.S.name = importedName; seasonChanged(); banner(`${name}: ${r.add} sessies toegevoegd${r.same ? ', ' + r.same + ' stonden er al in' : ''}. Het seizoen heeft nu ${A.S.days.length} sessies en ${A.S.days.reduce((s, d) => s + d.phases.length, 0)} fases.${days.some(d => d.unknownModes) ? " Fases zonder vaarmodus tellen niet mee in de aandewindse en voordewindse analyses." : ""}`);
 }
-function addDay() {
-  if (!A.D) return; if (A.demo) { banner('Dit is voorbeelddata. Laad eerst je eigen log.', true); return; }
-  if (WF.session && !A.D.phases.length) { banner('Deze sessie heeft nog geen fases. Open eerst Analyse of maak ze bij Fases; daarna kun je de dag toevoegen.', true); return; }
+function dayOfSession() {
   const data = {...A.D, phases: A.D.phases.filter(WF.phaseMatches)};
-  if (WF.session && !data.phases.length) { banner('Geen enkele fase voldoet aan de kwaliteitsfilters. Pas ze aan bij Fases voordat je de dag toevoegt.', true); return; }
+  if (WF.session && !data.phases.length) return null;
   const r = withScope('day', () => calAll(data.phases, data.magVar));
   const rec = SL.dayRecord(data, meta(), { polar: A.files.polar || (data.polarSrc === 'log' ? 'Expedition targets' : data.polarSrc), files: A.files, calibration: A.calib, events: A.events, cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
   const build = WF.session?.phaseBuild;
@@ -196,9 +194,27 @@ function addDay() {
     rec.recipe.phaseRules = SL.copy(build.rules || {});
     rec.recipe.phaseQuality = SL.copy(build.quality || {});
   }
+  if (WF.session) rec.session = WF.session.id;
+  return rec;
+}
+function addDay() {
+  if (!A.D) return; if (A.demo) { banner('Dit is voorbeelddata. Laad eerst je eigen log.', true); return; }
+  if (WF.session && !A.D.phases.length) { banner('Deze sessie heeft nog geen fases. Open eerst Analyse of maak ze bij Fases; daarna kun je de dag toevoegen.', true); return; }
+  const rec = dayOfSession();
+  if (!rec) { banner('Geen enkele fase voldoet aan de kwaliteitsfilters. Pas ze aan bij Fases voordat je de dag toevoegt.', true); return; }
+  if (rec.session) A.S.days = A.S.days.filter(d => d.session !== rec.session);
   try { const res = SL.seasonMerge(A.S, [rec]); seasonChanged(); banner(`${rec.date}: ${res.same ? 'stond al in het seizoen' : 'toegevoegd aan het seizoen'} (${rec.phases.length} fases, ${rec.mans.length} manoeuvres).`); } catch (error) { banner(error.message, true); }
 }
 /* several days at once: logs, with the event file that belongs to each (matched on date) */
+/* The season follows the sessions: every new version of a day replaces the previous one. A day the user took out stays out. */
+function seasonSync() {
+  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id)) return false;
+  try {
+    const rec = dayOfSession(); if (!rec) return false;
+    const next = { ...A.S, days: A.S.days.filter(d => d.session !== s.id && d.id !== rec.id) };
+    SL.seasonMerge(next, [rec]); A.S.days = next.days; seasonChanged(); return true;
+  } catch { return false; } // The same hours are already there from another source, such as a RaceReplay database.
+}
 async function addDays(files) {
   const logs = [], evs = []; let polar = A.polar, pname = A.files.polar || '', bad = [];
   for (const f of files) { const text = await f.text(), head = text.slice(0, 3000), l0 = head.split('\n')[0];
@@ -221,20 +237,22 @@ function dayCal(d) { A.dayCal = A.dayCal || new Map(); if (!A.dayCal.has(d.id)) 
 R.season = () => {
   const c = pane('season'), S = A.S, st = A.sst = A.sst || { binVar: 'BSPpol%', xmode: 'Upwind', clear: false }, on = S.days.filter(d => !A.sOff.has(d.id)), nPh = on.reduce((s, d) => s + d.phases.length, 0);
   const fin0 = h('input', { type: 'file', id: 's-file', hidden: '', accept: '.json,.csv,.txt,.xlsx', onchange: async e => { const f = e.target.files[0]; if (f) { try { seasonImport(await SL.readSeasonFile(f, seasonBoat()), f.name); } catch (x) { banner(x.message, true); } show('season'); } } });
-  c.append(h('div', { class: 'kpis' }, kpi('Sessies', on.length, '', S.days.length !== on.length ? S.days.length + ' in bestand' : (S.days.length ? S.days[0].date + ' → ' + S.days[S.days.length - 1].date : 'leeg')), kpi('Fases', nPh.toLocaleString('nl-NL')), kpi('Upwind VMG%', f1(SL.mean(A.SP.filter(p => p.mode === 'Upwind').map(p => p.v['VMG%']))), '%'), kpi('Downwind VMG%', f1(SL.mean(A.SP.filter(p => p.mode === 'Downwind').map(p => p.v['VMG%']))), '%'), kpi('Manoeuvres', on.reduce((s, d) => s + (d.mans || []).length, 0))));
-  c.append(card('Seizoensbestand',
+  c.append(h('div', { class: 'kpis' }, kpi('Sessies', on.length, '', S.days.length !== on.length ? S.days.length + ' in bestand' : (S.days.length ? S.days[0].date + ' → ' + S.days[S.days.length - 1].date : 'leeg')), kpi('Fases', nPh.toLocaleString('nl-NL')), kpi('VMG aan de wind', f1(SL.mean(A.SP.filter(p => p.mode === 'Upwind').map(p => p.v['VMG%']))), '%'), kpi('VMG voor de wind', f1(SL.mean(A.SP.filter(p => p.mode === 'Downwind').map(p => p.v['VMG%']))), '%'), kpi('Manoeuvres', on.reduce((s, d) => s + (d.mans || []).length, 0))));
+  c.append(h('div', { class: 'page-head' }, h('h2', {}, 'Seizoen')));
+  const file = h('details', { class: 'card', id: 'season-file', style: 'order:9' }, h('summary', {}, 'Seizoensbestand en import'),
     h('div', { class: 'bar' }, field('Seizoensnaam', h('input', { type: 'text', id: 's-name', value: S.name, style: 'width:220px', onchange: e => { S.name = e.target.value; seasonChanged(); } })),
       h('button', { class: 'primary', disabled: !A.D || A.demo ? '' : null, onclick: () => { addDay(); show('season'); } }, A.D && !A.demo ? `Voeg ${dstr(A.D.sum.t0).slice(0, 10)} toe` : 'Huidige dag toevoegen'), h('button', { onclick: () => $('#s-batch').click() }, 'Meerdere dagen toevoegen…'), h('input', { type: 'file', id: 's-batch', hidden: '', multiple: '', accept: '.csv,.xml,.txt,.log,.pol', onchange: async e => { const fs = [...e.target.files]; if (fs.length) { banner(fs.length + ' bestanden verwerken…'); await addDays(fs); show('season'); } } }), h('button', { onclick: openSeasonFile }, 'Seizoen of RaceReplay-import openen…'), h('button', { onclick: saveSeasonFile }, A.fh ? 'Opslaan als…' : 'Seizoen opslaan…'), fin0,
       h('button', { class: 'danger', onclick: () => { if (!st.clear) { st.clear = true; show('season'); return; } st.clear = false; A.S = SL.newSeason(); A.fh = null; seasonChanged(); show('season'); } }, st.clear ? 'Nogmaals klikken om het seizoen te wissen' : 'Seizoen wissen')),
     h('p', { class: 'muted', id: 's-saved' }, A.sSaved || ''),
-    h('p', { class: 'muted' }, 'RaceReplay-import: de fasetabel (.xlsx, .csv of .txt) of T_Phase uit Access als CSV. Bewaar je ruwe logs zelf voor herberekening.')));
-  if (!S.days.length) { c.append(card(null, h('p', { class: 'muted' }, 'Open een seizoensbestand of voeg een verwerkte dag toe. Voorbeeldsessies blijven buiten het seizoen.'))); return; }
+    h('p', { class: 'muted' }, 'RaceReplay-import: de fasetabel (.xlsx, .csv of .txt) of T_Phase uit Access als CSV. Bewaar je ruwe logs zelf voor herberekening.'));
+  c.append(file); c.firstChild.before(c.querySelector('.page-head')); WF.seasonTodo(c);
+  if (!S.days.length) { c.append(card(null, h('p', { class: 'muted' }, 'Je sessies komen hier vanzelf in zodra je ze opent. Een RaceReplay-database lees je in bij Seizoensbestand en import.'))); return; }
   // days
-  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Boot', 'Start', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', 'Bron', ''], S.days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.boat || 'Boat', Number.isFinite(d.start) ? new Date(d.start + (d.off || 0) * 36e5).toISOString().slice(11, 19) : '-', d.desc || '', d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || '', d.src || 'SailLens', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
+  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Boot', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', ''], S.days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.boat || 'Boat', d.desc || '', /^notset$/i.test(d.location || '') ? '' : d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || d.src || '', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); if (d.session) { (WF.library.seasonSkip ||= []).push(d.session); WF.touch(); } seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
   if (!on.length) return;
   withScope('season', () => {
     // trend
-    const s2 = card('Trend per dag'), cv = h('canvas'); c.append(s2); s2.append(legend([[css('--s1'), 'Upwind VMG%'], [css('--s2'), 'Downwind VMG%']]), h('div', {}, cv));
+    const s2 = card('Trend per dag'), cv = h('canvas'); c.append(s2); s2.append(legend([[css('--s1'), 'VMG% aan de wind'], [css('--s2'), 'VMG% voor de wind']]), h('div', {}, cv));
     const per = on.map(d => { const ps = A.SP.filter(p => p.sessionId === d.id), m = (md, k) => SL.mean(ps.filter(p => p.mode === md).map(p => p.v[k])), tk = (d.mans || []).filter(x => x.type === 'Tack' && fin(x.loss)), gy = (d.mans || []).filter(x => x.type === 'Gybe' && fin(x.loss)); return { d, up: m('Upwind', 'VMG%'), dn: m('Downwind', 'VMG%'), nUp: ps.filter(p => p.mode === 'Upwind').length, nDn: ps.filter(p => p.mode === 'Downwind').length, tack: SL.median(tk.map(x => x.loss)), gybe: SL.median(gy.map(x => x.loss)), nT: tk.length, nG: gy.length }; });
     const vals = per.flatMap(x => [x.up, x.dn]).filter(fin), p = plot(cv, { xr: [-0.5, per.length - 0.5], yr: [Math.min(92, ...vals) - 1, Math.max(102, ...vals) + 1], h: 250, yl: 'gemiddelde VMG%', ysuf: '%', xfmt: v => Number.isInteger(v) && per[v] ? per[v].d.date.slice(5) : '' }); p.zero(100);
     for (const [k, col, nk] of [['up', css('--s1'), 'nUp'], ['dn', css('--s2'), 'nDn']]) { p.line(per.map((x, i) => [i, x[k]]), col, 2); per.forEach((x, i) => p.dot(i, x[k], col, `<b>${x.d.date}</b> ${x.d.desc || ''}<br>${k === 'up' ? 'Upwind' : 'Downwind'} VMG% ${f1(x[k])} over ${x[nk]} fases`, null, false, 5)); }

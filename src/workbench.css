@@ -8,43 +8,6 @@
  :root{--r:3px;--head:#10293f;--select:color-mix(in srgb,var(--accent) 10%,var(--surface));--rail:174px}
  :root[data-theme=dark]{--head:#081524}
  body.workstation{letter-spacing:0;font-size:13px}
- .workstation .topbar,#rail .brand{height:46px;min-height:46px;background:var(--head);border:0;color:white}
- #rail .brand{box-shadow:1px 0 var(--head);padding:0 12px}
- #rail .brand b{font-size:19px;letter-spacing:-.05em}
- #rail .brand b span{color:#69deea}
- .workstation .topbar{padding:0 12px;gap:10px}
- .topbar #title{font-size:14px;font-weight:600;letter-spacing:-.01em}
- .topbar #status{font-size:13px;border-color:#446079;color:#f5faff;min-width:0}
- .topbar #session-time,.topbar #wf-save{color:#bdcfdf}
- .topbar #wf-save[data-state=ok]::before{background:#50dbae}
- .topbar #wf-save[data-state=error]{color:#ffb5ab}
- .topbar button:is(#toggle-rail,#polar-control,.sl-cloud-open){display:flex;align-items:center;gap:7px;min-height:29px;font-size:12px;background:#1a3b57;border-color:#41617a;color:#f0f8ff}
- .topbar button#toggle-rail{background:none;color:#bcd3e6;border:0}
- .topbar button:is(#toggle-rail,#polar-control,.sl-cloud-open):hover{background:#28506e;border-color:#79dfe9}
- .topbar #polar-control .ui-icon{color:#6be3eb}
- #polar-control small{font-size:11px;color:#bfdbed;max-width:125px;overflow:hidden;text-overflow:ellipsis}
- #polar-control small:empty{display:none}
- .topbar button:focus-visible{outline-color:#80e4ff}
- #rail{background:var(--surface);border-color:var(--line);color:var(--ink2)}
- #rail #find-view{margin:12px 9px 5px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);font-size:12px}
- #rail #find-view kbd,#rail #wf-flow small{color:inherit;font-weight:500}
- #rail #wf-flow{padding:0 8px;scrollbar-color:var(--line) transparent}
- #rail #wf-flow section{padding:12px 0 9px}
- #rail #wf-flow section+section,#rail .foot{border-color:var(--grid)}
- #rail .foot,#rail #wf-flow h6{color:var(--muted)}
- #rail #wf-flow h6{font-size:10px;letter-spacing:.085em;font-weight:650}
- #rail button{font-weight:500;min-height:33px;padding:7px 9px;border-radius:4px;gap:10px}
- #rail button:enabled:hover,#rail #find-view:hover{background:var(--surface2);color:var(--accent)}
- #rail #wf-flow button[aria-current]{background:var(--select);box-shadow:inset 3px 0 var(--accent);color:var(--accent);font-weight:650}
- #rail button:focus-visible{outline-color:var(--accent)}
- .compact #rail #find-view{margin-inline:6px}
- .compact #rail button,.compact #rail .brand{padding-inline:0}
- #analysis-tools{flex:none;display:flex;overflow-x:auto;background:var(--surface);border-bottom:1px solid var(--line);scrollbar-width:thin;padding:0 8px}
- #analysis-tools>div{display:flex;flex:1}
- #analysis-tools>div+div{margin-left:6px;padding-left:6px;border-left:1px solid var(--grid)}
- #analysis-tools button{border:0;border-bottom:3px solid transparent;flex:auto;background:none;color:var(--ink2);border-radius:0;padding:10px 8px 8px;white-space:nowrap;font-size:12px;font-weight:550}
- #analysis-tools button[aria-current]{color:var(--accent);border-color:currentColor;font-weight:650}
- #analysis-tools button:hover{background:var(--surface2)}
  .workstation main{padding:12px}
  .workstation .tabpane{gap:10px}
  .workstation .card{border-radius:var(--r);box-shadow:none;padding:14px 16px}
@@ -62,7 +25,6 @@
  .workstation .kpi{padding:10px 14px}
  .workstation .kpi span{font-size:10px;font-weight:600;letter-spacing:.035em}
  .workstation .kpi b{font-size:21px;font-weight:600}
- #t-analysis>.kpis .kpi:nth-child(2) b{color:var(--s2)}
  #t-analysis .leg-overview{padding:0;gap:0}
  .leg-overview h3{margin:0;padding:12px 15px}
  .leg-overview .leg-count{font-size:12px;color:var(--muted);font-weight:500}
@@ -185,43 +147,30 @@
  .desk-read>div>small:first-child{font-size:9px}
 }
 @media screen and (max-width:1240px){
- :root{--rail:159px}
- .topbar #polar-control small{display:none}
  .workstation #t-home{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
- #rail #wf-flow button{gap:7px;padding-inline:7px}
- #analysis-tools button{font-size:11.5px;padding-inline:6px}
 }
 @media screen and (max-width:1050px){
  .workstation #t-home{grid-template-columns:minmax(0,1fr)}
- .workstation .topbar #wf-save:not([data-state=error]){width:9px;min-width:9px}
- .workstation .topbar{gap:6px}
  #t-home .session-preview{order:-1}
  #t-home:has(.initial-files) .session-preview{order:1}
 }
 @media screen and (max-width:850px){
- .workstation .topbar{height:42px;min-height:42px;padding-inline:7px}
- .workstation .topbar #title{font-size:13px}
  .workstation main{padding:7px}
  .workstation .desk-time .layout-choice{display:none}
  .workstation .prep-desk .desk-read>div{min-width:48px}
  .workstation .desk-mode .desk-time>.bar{flex-wrap:nowrap}
  .workstation .prep-desk .desk-mobile-toggle{min-height:25px}
  .workstation .kpis{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
- #rail #wf-flow button{min-height:40px;font-size:14px}
  #t-home .session-preview .preview-canvas{height:230px}
  .workstation .analysis-strip{gap:6px}
  .workstation .card{padding:10px}
- .workstation .topbar button{padding-inline:6px}
 }
 @media screen and (max-width:600px){
  .polar-preview{grid-template-columns:minmax(0,1fr)}
  .polar-preview .scroll{max-height:160px}
  .polar-manager .polar-preview canvas{max-width:300px;margin:auto}
- .workstation .topbar #status{display:none}
- .topbar button#polar-control .ui-icon{display:none}
  #t-analysis .leg-overview .muted{margin:8px 10px}
  #t-analysis .leg-overview .report-add{position:static;margin:0 10px 5px}
- .workstation .topbar button.sl-cloud-open{max-width:100px;overflow:hidden;white-space:nowrap}
 }
 
 /* Day report */

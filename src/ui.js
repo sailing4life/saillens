@@ -245,7 +245,7 @@ function drawMap(cv, o) {
   c.font = '600 10px ' + css('--font'); c.textAlign = 'left'; c.textBaseline = 'middle';
   for (const m of D.mans) { if(m.i<lo||m.i>=hi||!fin(G.x[m.i]))continue; c.fillStyle = css('--surface'); c.strokeStyle = css('--ink'); c.lineWidth = 1.5; c.beginPath(); c.arc(X(m.i), Y(m.i), 3.5, 0, 7); c.fill(); c.stroke(); }
   // Reserve the scale and wind inset. Keep all event marks even if labels collide.
-  const occupied=[[0,0,180,56],[W-96,0,W,100]];
+  const occupied=[...(o.bar===false?[]:[[0,0,180,56]]),[W-96,0,W,100]];
   for(const e of D.L.list){
     if(!e.label||e.i<lo||e.i>=hi||!fin(G.x[e.i]))continue;
     const x=X(e.i),y=Y(e.i),label=e.label;
@@ -263,7 +263,7 @@ function drawMap(cv, o) {
   // wind arrow (mean TWD, arrow points downwind)
   const wind=D.ch.TWD?SL.cmean(D.ch.TWD.subarray(lo,hi)):NaN;
   if (fin(wind)) { const t = (wind + D.magVar) * SL.D2R - rot, ax = W - 46, ay = 48, dx = -Math.sin(t), dy = Math.cos(t); c.strokeStyle = c.fillStyle = css('--ink2'); c.lineWidth = 2.5; c.beginPath(); c.moveTo(ax - dx * 24, ay - dy * 24); c.lineTo(ax + dx * 20, ay + dy * 20); c.stroke(); c.beginPath(); c.moveTo(ax + dx * 28, ay + dy * 28); c.lineTo(ax + dx * 14 - dy * 7, ay + dy * 14 + dx * 7); c.lineTo(ax + dx * 14 + dy * 7, ay + dy * 14 - dx * 7); c.fill(); c.font = '600 11px ' + css('--font'); c.textAlign = 'center'; c.fillText('Ø TWD ' + wind.toFixed(0) + '°', ax, ay + 42); }
-  if (S) { const lw = 150, lx0 = 12, ly0 = 26; c.fillStyle = alpha(css('--surface'), 0.85); c.fillRect(4, 4, lw + 16, 50); for (let k = 0; k < lw; k++) { c.fillStyle = S.col(S.lo + k / lw * (S.hi - S.lo)); c.fillRect(lx0 + k, ly0, 1.5, 9); } c.fillStyle = css('--ink'); c.font = '600 11px ' + css('--font'); c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(o.v+(replayUnit(o.v)&&!o.v.endsWith('%')?' · '+replayUnit(o.v):''), lx0, 9,lw); c.font = '10px ' + css('--font'); c.fillStyle = css('--ink2'); c.fillText(f1(S.lo), lx0, ly0 + 12); c.textAlign = 'right'; c.fillText(f1(S.hi), lx0 + lw, ly0 + 12); }
+  if (S && o.bar !== false) { const lw = 150, lx0 = 12, ly0 = 26; c.fillStyle = alpha(css('--surface'), 0.85); c.fillRect(4, 4, lw + 16, 50); for (let k = 0; k < lw; k++) { c.fillStyle = S.col(S.lo + k / lw * (S.hi - S.lo)); c.fillRect(lx0 + k, ly0, 1.5, 9); } c.fillStyle = css('--ink'); c.font = '600 11px ' + css('--font'); c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(o.v+(replayUnit(o.v)&&!o.v.endsWith('%')?' · '+replayUnit(o.v):''), lx0, 9,lw); c.font = '10px ' + css('--font'); c.fillStyle = css('--ink2'); c.fillText(f1(S.lo), lx0, ly0 + 12); c.textAlign = 'right'; c.fillText(f1(S.hi), lx0 + lw, ly0 + 12); }
   for(const [lo,hi,color] of o.highlights||[]) {
     c.beginPath(); c.lineWidth=5; c.strokeStyle=color; let active=false;
     for(let i=Math.max(D.i0,lo);i<Math.min(D.i1,hi);i++){

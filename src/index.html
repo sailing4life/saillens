@@ -183,16 +183,21 @@ button,input,select{min-height:36px}button:focus-visible,input:focus-visible,sel
 </style>
 </head>
 <body class="workstation">
-<aside id="rail" aria-label="Werkruimte">
-  <div class="brand"><svg viewBox="0 0 26 26" fill="none"><path d="M13 2v19" stroke="#c4d2df" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 3.5c4.5 4 7 9 7.5 15h-7.5z" fill="#4fd0e0"/><path d="M11.5 6.5c-3 3.2-5 7-5.5 12h5.5z" fill="#c4d2df"/><path d="M3 22.5c2 1.6 4 1.6 6 0s4-1.6 6 0 4 1.6 6 0" stroke="#4fd0e0" stroke-width="1.6" stroke-linecap="round"/></svg><b>Sail<span>Lens</span></b></div>
-  <button id="find-view" type="button" aria-label="Scherm zoeken" title="Scherm zoeken (⌘ K of Ctrl K)"><span>Zoeken</span><kbd>⌘ K</kbd></button>
-  <nav id="wf-flow" aria-label="Hoofdnavigatie"></nav>
-  <div class="foot"><button id="theme" type="button">Thema</button></div>
-</aside>
-<button id="veil" type="button" aria-label="Menu sluiten" tabindex="-1"></button>
 <div class="work">
-  <div class="topbar"><button id="toggle-rail" type="button" aria-controls="rail" aria-label="Zijbalk wisselen"></button><h2 id="title">Setup</h2><span id="status" class="chip">Geen data</span><span id="session-time"></span><span id="dirty" class="chip dirty" hidden>Events gewijzigd</span><span class="sp"></span>
-    <div class="seg" id="scope" role="group" aria-label="Data scope"><button type="button" data-scope="day" aria-pressed="true">Deze dag</button><button type="button" data-scope="season" aria-pressed="false">Seizoen</button></div></div>
+  <header class="topbar">
+    <div class="brand"><svg viewBox="0 0 26 26" fill="none"><path d="M13 2v19" stroke="#c4d2df" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 3.5c4.5 4 7 9 7.5 15h-7.5z" fill="#4fd0e0"/><path d="M11.5 6.5c-3 3.2-5 7-5.5 12h5.5z" fill="#c4d2df"/><path d="M3 22.5c2 1.6 4 1.6 6 0s4-1.6 6 0 4 1.6 6 0" stroke="#4fd0e0" stroke-width="1.6" stroke-linecap="round"/></svg><b>Sail<span>Lens</span></b></div>
+    <nav id="wf-flow" aria-label="Hoofdnavigatie"></nav>
+    <span class="sp"></span>
+    <button id="find-view" type="button" aria-label="Scherm zoeken" title="Scherm zoeken (⌘ K of Ctrl K)"><span>Zoeken</span><kbd>⌘ K</kbd></button>
+    <button id="theme" type="button">Thema</button>
+  </header>
+  <section id="session-bar" class="noprint" aria-label="Geopende sessie" hidden>
+    <div class="session-id"><strong id="status"></strong><span id="session-time"></span></div>
+    <nav id="session-nav" aria-label="Stappen in de sessie"></nav>
+    <div class="session-tools"></div>
+  </section>
+  <h1 id="title" class="sr-only"></h1><span id="dirty" hidden></span>
+  <div id="scope" role="group" aria-label="Data scope" hidden><button type="button" data-scope="day" aria-pressed="true">Deze dag</button><button type="button" data-scope="season" aria-pressed="false">Seizoen</button></div>
   <main>
     <div id="banner" hidden></div>
     <div id="panes"></div>

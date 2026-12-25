@@ -4,13 +4,18 @@ Boat-first sailing analysis runs in the browser. The hosted app can synchronize 
 
 ## Starting a debrief
 
-- Use **Polar** in the top bar to inspect the active source, preview a file and apply it to this session. **Bootinstellingen → Polar & targets** sets the default for future sessions. Importing a polar alongside a log in **Log** updates both the session and boat default.
-- In **Boten & sessies**, open any marked leg directly from the track preview. In **Replay**, toggle the dashed **Polar BSP** curve on the speed trace. It represents the polar speed at the measured angle. The target readouts refer to the optimum angle. The layout button switches between a full-height inspector and a full-width timeline.
-- **Analyse → Overzicht** groups the filtered seconds by leg, or suggested sailing block if there are no race events. The table shows arithmetic means of valid seconds per channel. VMG percentages exclude reaching samples. Open a row to inspect its complete interval in Replay, including observations outside the analytical filters. Additional analysis views sit above the common filters.
+The top bar holds **Sessies**, **Seizoen** and **Boten**. An open session has five steps: **Overzicht**, **Replay** (with Events and Fases), **Analyse**, **Kalibratie** and **Rapport**. **Gegevens** holds its files, clocks and name.
+
+- **Map laden** reads a folder with a whole season. Files named like `log-2026May11.csv` are paired with the event file of that day; each sailing day becomes one session. The original log is preferred over `.proc` and other processed copies. Days that are already present are left unticked.
+- Loading a log opens **Overzicht**. Phases are made with the boat's settings, and made again after the events change, unless you have already reviewed phases. The day is then added to **Seizoen** and replaced there whenever the session gets a new version. Removing a day from the season keeps it out.
+
+- Use **Polar** in the top bar to inspect the active source, preview a file and apply it to this session. **Boten → Polar & targets** sets the default for future sessions. Importing a polar alongside a log updates both the session and boat default.
+- In **Sessies**, open any marked leg directly from the track preview. In **Replay**, toggle the dashed **Polar BSP** curve on the speed trace. It represents the polar speed at the measured angle. The target readouts refer to the optimum angle. The layout button switches between a full-height inspector and a full-width timeline.
+- **Overzicht** groups the filtered seconds by leg, or suggested sailing block if there are no race events. The table shows arithmetic means of valid seconds per channel. VMG percentages exclude reaching samples. Open a row to inspect its complete interval in Replay, including observations outside the analytical filters. Additional analysis views sit above the common filters.
 
 ## Analysis workspace
 
-Open **Bekijk voorbeeld** to work through the synthetic training log. The preview alone does not create a session. For your first boat you can select the files and enter the boat name together. Use **⌘ K** or **Ctrl K** to find a view. Opening a saved analysis still requires a valid preparation version. Collapse the navigation with the button next to the page title.
+Open **Bekijk voorbeeld** to work through the synthetic training log. The preview alone does not create a session. For your first boat you can select the files and enter the boat name together. Use **⌘ K** or **Ctrl K** to find a view. Opening a saved analysis still requires a valid preparation version.
 
 - In **Replay**, the top row follows the time cursor. The right panel shows interval means. Choose **Metingen** to see each channel's cursor value, interval mean, signed difference, sample deviation and valid 1 Hz sample count. Angular residuals use the shortest angular distance. Motor time and performance exclusions are omitted from the statistics. The cursor can still inspect those points.
 - Choose **Basis**, **Snelheid**, **Wind** or **Trim** above the graphs. Select channels individually with **Grafieken** or by clicking channel names in **Metingen**. With four traces shown, a new channel replaces the fourth.
@@ -19,7 +24,7 @@ Open **Bekijk voorbeeld** to work through the synthetic training log. The previe
 
 ## Session workflow
 
-1. **Log → Replay** — choose a boat and import logs, events and a polar. Loading a log opens the synchronized track and time charts immediately. Open an existing session at its last step or choose **Replay** on the home screen. Original files are retained, duplicates skipped and conflicting measurements rejected.
+1. **Gegevens → Overzicht** — choose a boat and import logs, events and a polar. Opening a session always starts at the overview; **Replay** in the session list goes straight to the track and time charts. Original files are retained, duplicates skipped and conflicting measurements rejected.
 
    - **Rakken** opens a race or leg with boundaries from the log events. Without races, suggestions use runs of at least 60 seconds with BSP above 1 kn, split at missing values and motor intervals. A change in |TWA| category must persist for 30 seconds. Categories are upwind below 70°, downwind above 115°, reach in between. Suggestions never write events.
    - Choose up to four channels in **Grafieken**. Click for a cursor, drag for a time interval or choose **Selecteer op track** and click two track points. **Bewaar A** and **Bewaar B** compare two intervals, with per-channel means on the 1 Hz grid excluding motor and performance exclusions. VMG is absolute. TWD means are circular. **Manoeuvres** sorts by time or loss and opens the 30 seconds before through 60 seconds after a turn.
@@ -54,7 +59,7 @@ SailLens saves locally first and uploads changed data in the background. The onl
 
 ### All sessions of a boat, on every computer
 
-Set the environment variable `SAILLENS_PASSWORD` (at least 10 characters) on the server. Under **Boten & sessies → Online sessies**, log in with that password and choose **Zet … op de site** once. Sessions of that boat are then uploaded in the background, including new ones, and everyone who logs in sees the same list. Other computers download a session when it is opened.
+Set the environment variable `SAILLENS_PASSWORD` (at least 10 characters) on the server. Under **Sessies → Online sessies**, log in with that password and choose **Zet … op de site** once. Sessions of that boat are then uploaded in the background, including new ones, and everyone who logs in sees the same list. Other computers download a session when it is opened.
 
 The server exchanges the password for the key of the shared list and limits wrong attempts. Changing the password gives the list a new key, so every browser has to log in again. It does not revoke the private links of sessions somebody already opened. Taking a session off the list hides it but does not delete its data.
 

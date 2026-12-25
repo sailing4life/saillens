@@ -192,7 +192,7 @@ test('the team login shows every session of the boat on another computer and kee
     await b.run('WF.importFiles([testLog])'); await b.run(`WF.session.name='Dag ${day}'; WF.touch(); WF.persist()`);
   };
   const login = async (b, text) => { await until(() => b.$('#team-password'), 'login'); b.fill('#team-password', text); await b.click('Inloggen'); };
-  const listed = b => [...b.w.document.querySelectorAll('.session-library .card:first-child tbody tr')].map(r => r.textContent);
+  const listed = b => [...b.w.document.querySelectorAll('.session-list tbody tr:not(.month)')].map(r => r.textContent);
 
   const a = await browser(t, origin);
   await until(() => a.$('#new-boat-name'), 'boat list');
