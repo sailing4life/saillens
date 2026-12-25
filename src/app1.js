@@ -19,15 +19,15 @@ function show(tab) {
   document.body.classList.toggle('desk-mode',!!A.D && ['replay','events','review','pairreview'].includes(tab));
   DeskUI.beforeShow(tab);
   A.tab = tab; A.playing = false; _css = null;
-  if ((A.bannerAge = (A.bannerAge || 0) + 1) > 2 && !(A.D && A.D.warn.length && $('#banner').textContent === A.D.warn.join(' '))) banner('');
+  if ((A.bannerAge = (A.bannerAge || 0) + 1) > 1) banner('');
   document.querySelectorAll('.tabpane').forEach(p => { p.hidden = p.id !== 't-' + tab; if (p.hidden) p.textContent = ''; });
   const hasS = !!(A.S && A.S.days.length > 0); if ((!hasS || !A.SP.length) && season()) A.scope = 'day';
-  $('#title').textContent = TITLE[tab] + (!DAYONLY.has(tab) && !ANY.has(tab) && season() ? ' · season' : '');
-  document.querySelectorAll('#scope button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.scope === A.scope); if (b.dataset.scope === 'season') { b.disabled = !hasS; b.textContent = hasS ? `Season · ${A.S.days.length} days` : 'Season'; } });
+  $('#title').textContent = TITLE[tab] + (!DAYONLY.has(tab) && !ANY.has(tab) && season() ? ' · seizoen' : '');
+  document.querySelectorAll('#scope button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.scope === A.scope); if (b.dataset.scope === 'season') { b.disabled = !hasS; b.textContent = hasS ? `Seizoen · ${A.S.days.length} dagen` : 'Seizoen'; } });
   $('#scope').hidden = DAYONLY.has(tab) || ANY.has(tab);
   $('#dirty').hidden = !A.evDirty;
   const ok = ANY.has(tab) || (DAYONLY.has(tab) ? !!A.D : season() ? A.SP.length > 0 : !!A.D);
-  if (ok) R[tab](); else pane(tab).append(card(null, h('p', { class: 'muted' }, DAYONLY.has(tab) || !hasS ? 'Laad eerst een logbestand bij Gegevens.' : 'No day is loaded. Switch to Season at the top right to analyse the season database.')));
+  if (ok) R[tab](); else pane(tab).append(card(null, h('p', { class: 'muted' }, DAYONLY.has(tab) || !hasS ? 'Laad eerst een logbestand bij Gegevens.' : 'Er is geen dag geladen. Kies rechtsboven Seizoen.')));
   if (typeof WF !== 'undefined') WF.afterShow();
 }
 
@@ -221,7 +221,7 @@ R.perf = () => {
   const c=pane('perf'),st=A.fst||={mode:'Upwind',by:'Tack'},b=h('div');
   if(!byOpts().includes(st.by))st.by='Tack';
   const {mode,picker}=chartMode('pf-mode',st,()=>R.perf());
-  c.append(card('Performance against targets',
+  c.append(card('Prestatie t.o.v. de targets',
     bar(picker,field('Kleur op',sel('pf-by',byOpts(),st.by,v=>{st.by=v;R.perf();})),filterBar(()=>R.perf())),
     bar(trendControls(()=>R.perf())),
     h('p',{class:'muted'},mode==='Reaching'?'Elke stip is een fase. De lijn op 100% geeft de polarsnelheid aan.':'Elke stip is een fase. De nullijn geeft de doelwaarde aan.'),b));
@@ -247,13 +247,13 @@ function xyView(c, st, redraw, o = {}) {
   const ps = phases(mode), key = ['TWS', 'absTWA', 'BSP', 'BSPpol%', 'VMG%', 'ΔTWA', 'abs_heel', 'Rudder_norm', 'Forestay', 'Trim', 'Leeway_norm', 'BSP-SOG'].concat(manualKeys()).filter(k => hasVar(k) && SL.sd(ps.map(p => p.v[k])) > 1e-6).slice(0, 14), sc = { col: v => v < 0 ? mix(css('--div-mid'), css('--div-lo'), -v) : mix(css('--div-mid'), css('--div-hi'), v) };
   const M = key.map(a => key.map(b2 => SL.corr(ps.map(p => p.v[a]), ps.map(p => p.v[b2]))));
   const rank = vars.filter(k => k !== st.y && !/^(Δ|BSPpol%|BSP_trg%|VMG%?$|Target_|Polar_|PolBsp|Targ|GunBsp|Cal)/.test(k)).map(k => [k, SL.corr(ps.map(p => p.v[k]), ps.map(p => p.v[st.y]))]).filter(x => fin(x[1])).sort((a, b2) => Math.abs(b2[1]) - Math.abs(a[1])).slice(0, 12);
-  c.append(h('div', { class: 'cols' }, card('Correlation matrix (' + mode.toLowerCase() + ' phases)', table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blauw: bewegen samen. Oranje: bewegen tegengesteld. Klik op een cel om dat paar te tekenen. Samenhang is geen oorzaak: de wind stuurt bijna alles tegelijk, dus vergelijk binnen een smalle windband.')),
-    card('Strongest links with ' + st.y, table(['Channel', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; redraw(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
+  c.append(h('div', { class: 'cols' }, card('Correlatiematrix · ' + mode.toLowerCase(), table([''].concat(key), key.map((a, i) => [{ t: a, c: 'b' }].concat(key.map((b2, j) => ({ t: i === j ? '' : f1(M[i][j], 2), s: i === j ? '' : 'cursor:pointer;background:' + alpha(sc.col(M[i][j] || 0), 0.6) })))), 'num corr'), h('p', { class: 'muted' }, 'Blauw: bewegen samen. Oranje: bewegen tegengesteld. Klik op een cel om dat paar te tekenen.')),
+    card('Sterkste verbanden met ' + st.y, table(['Kanaal', 'r', ''], rank.map(([k, r2]) => { const row = [k, f1(r2, 2), h('div', { class: 'rbar' }, h('i', { style: `width:${Math.abs(r2) * 100}%;background:${r2 < 0 ? css('--div-lo') : css('--div-hi')}` }))]; row._attrs = { class: 'click', onclick: () => { st.x = k; redraw(); window.scrollTo(0, 0); } }; return row; }), 'num'))));
   c.querySelector('.corr')?.addEventListener('click', e => { const td = e.target.closest('td'); if (!td || !td.parentElement.rowIndex || !td.cellIndex) return; st.y = key[td.parentElement.rowIndex - 1]; st.x = key[td.cellIndex - 1]; if (st.x !== st.y) { redraw(); window.scrollTo(0, 0); } });
 }
 
 /* ---------------- Polar ---------------- */
-function polarRows() { const P = (!season() && A.D && A.D.P) || A.polar; if (P) return { rows: P.rows, P, src: P.src === 'file' ? 'Polar file' + (A.files.polar ? ' ' + A.files.polar : '') : 'Polar learned from this data' }; return { rows: SL.learnPolar(pool(), 0.7), src: 'Curves learned from the phases (no polar file loaded)' }; }
+function polarRows() { const P = (!season() && A.D && A.D.P) || A.polar; if (P) return { rows: P.rows, P, src: P.src === 'file' ? 'Polar' + (A.files.polar ? ' ' + A.files.polar : '') : 'Polar geschat uit deze data' }; return { rows: SL.learnPolar(pool(), 0.7), src: 'Curves geschat uit de fases (geen polar geladen)' }; }
 function drawPolar(cv, o) {
   const rows = o.rows || polarRows().rows, ps = o.ps || phases(), W = o.w || cv.parentElement.clientWidth || 700, H = o.h || 640, dp = window.devicePixelRatio || 1;
   cv.width = W * dp; cv.height = H * dp; cv.style.height = H + 'px'; const c = cv.getContext('2d'); c.setTransform(dp, 0, 0, dp, 0, 0); c.clearRect(0, 0, W, H); cv._hits = [];
@@ -265,14 +265,14 @@ function drawPolar(cv, o) {
   for (let a = 0; a <= 180; a += 30) { const [x, y] = XY(a, mx); c.beginPath(); c.moveTo(ox, oy); c.lineTo(x, y); c.stroke(); const [lx, ly] = XY(a, mx * 1.03); c.fillText(a + '°', lx + 2, ly + 3); }
   const col = w => mix(css('--seq0'), css('--seq1'), tw.length > 1 ? 0.2 + 0.8 * (tw.indexOf(w)) / (tw.length - 1) : 1);
   for (const p of ps) { const w = nearest(tw.length ? tw : [0], p.v.TWS); if (hide[w]) continue; const [x, y] = XY(Math.abs(p.v.TWA), p.v.BSP); c.fillStyle = alpha(col(w), 0.8); c.strokeStyle = css('--surface'); c.lineWidth = 0.6; c.beginPath(); if (p.tack === 'Stbd') { c.moveTo(x, y - 4); c.lineTo(x + 3.5, y + 3); c.lineTo(x - 3.5, y + 3); c.closePath(); } else c.arc(x, y, 3, 0, 7); c.fill(); c.stroke(); cv._hits.push([x, y, ptip(p), p]); }
-  for (const r of vis) { c.strokeStyle = col(r.tws); c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath(); r.pts.forEach((p, i) => { const [x, y] = XY(p[0], p[1]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); const lp = r.pts.reduce((b, p) => Math.abs(p[0] - 100) < Math.abs(b[0] - 100) ? p : b), [x, y] = XY(lp[0], lp[1]); c.fillStyle = css('--surface'); c.beginPath(); c.roundRect(x + 3, y - 8, 20, 15, 4); c.fill(); c.fillStyle = css('--ink'); c.font = '600 10px ' + css('--font'); c.fillText(r.tws, x + 6, y + 3); for (const t of [r.up, r.dn]) if (t && t.twa) { const [tx, ty] = XY(t.twa, t.bsp); c.fillStyle = col(r.tws); c.strokeStyle = css('--ink'); c.lineWidth = 1; c.beginPath(); c.rect(tx - 4, ty - 4, 8, 8); c.fill(); c.stroke(); } }
+  for (const r of vis) { c.strokeStyle = col(r.tws); c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath(); r.pts.forEach((p, i) => { const [x, y] = XY(p[0], p[1]); i && !(p.length > 2 && p[0] - r.pts[i - 1][0] > 20) ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); /* a curve learned from phases stops where nothing was sailed */ const lp = r.pts.reduce((b, p) => Math.abs(p[0] - 100) < Math.abs(b[0] - 100) ? p : b), [x, y] = XY(lp[0], lp[1]); c.fillStyle = css('--surface'); c.beginPath(); c.roundRect(x + 3, y - 8, 20, 15, 4); c.fill(); c.fillStyle = css('--ink'); c.font = '600 10px ' + css('--font'); c.fillText(r.tws, x + 6, y + 3); for (const t of [r.up, r.dn]) if (t && t.twa) { const [tx, ty] = XY(t.twa, t.bsp); c.fillStyle = col(r.tws); c.strokeStyle = css('--ink'); c.lineWidth = 1; c.beginPath(); c.rect(tx - 4, ty - 4, 8, 8); c.fill(); c.stroke(); } }
   return { tw, col };
 }
 R.polar = () => {
   const c = pane('polar'), st = A.pol = A.pol || { hide: {} }, cv = h('canvas'), { rows, src, P } = polarRows();
   const leg = h('div', { class: 'legend noprint' }), wrap = h('div', {}, cv);
   const tg = rows.filter(r => r.up).map(r => [{ t: r.tws, c: 'b' }, f1(r.up.twa), f1(r.up.bsp, 2), f1(r.up.vmg, 2), f1(r.dn.twa), f1(r.dn.bsp, 2), f1(r.dn.vmg, 2)]);
-  c.append(h('div', { class: 'polgrid' }, card('Polar en gevaren fases', bar(filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Alles tonen'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Alles verbergen')), h('p', { class: 'muted' }, src + '. Cirkel = port, driehoek = stuurboord, vierkant = target. Klik op een windsnelheid om de curve te wisselen.'), leg, wrap),
-    card('Targets', tg.length ? table(['TWS', 'Up TWA', 'Up BSP', 'Up VMG', 'Dn TWA', 'Dn BSP', 'Dn VMG'], tg, 'num') : h('p', { class: 'muted' }, 'Load a polar file to see its targets.'), P ? bar(h('button', { onclick: () => dl('polar_export.txt', SL.polarText(P.rows)) }, 'Export polar (Expedition format)')) : null)));
+  c.append(h('div', { class: 'polgrid' }, card('Polar en gevaren fases', bar(filterBar(() => R.polar()), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = false); R.polar(); } }, 'Alles tonen'), h('button', { onclick: () => { rows.forEach(r => st.hide[r.tws] = true); R.polar(); } }, 'Alles verbergen')), h('p', { class: 'muted' }, src + '. Cirkel = bakboord, driehoek = stuurboord, vierkant = target. Klik op een windsnelheid om de curve te wisselen.'), leg, wrap),
+    card('Targets', tg.length ? table(['TWS', 'TWA ↑', 'BSP ↑', 'VMG ↑', 'TWA ↓', 'BSP ↓', 'VMG ↓'], tg, 'num') : h('p', { class: 'muted' }, 'Laad een polar om targets te zien.'), P ? bar(h('button', { onclick: () => dl('polar_export.txt', SL.polarText(P.rows)) }, 'Polar exporteren (Expedition)')) : null)));
   const draw = () => { const r = drawPolar(cv, { hide: st.hide }); leg.textContent = ''; r.tw.forEach(w => leg.append(h('button', { class: 'lg' + (st.hide[w] ? ' off' : ''), onclick: () => { st.hide[w] = !st.hide[w]; draw(); } }, h('i', { style: 'background:' + r.col(w) }), 'TWS ' + w))); }; draw();
 };

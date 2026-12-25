@@ -204,10 +204,12 @@ const WF = (() => {
     await write([['workspace',next],['session:'+copy.id,copy]]);
     library=next;adopt(copy,data);show('analysis');
   }
+  const dayText = (t, timeZone) => new Date(t).toLocaleDateString('nl-NL', timeZone ? { timeZone } : {});
+  const defaultName = t => 'Training ' + dayText(t ?? Date.now());
   async function create(boatId, demo = false) {
     if (dirty) await persist();
     const b = library.boats.find(x => x.id === boatId); if (!b) throw new Error('Kies eerst een boot.');
-    const s = SL.newSession(b, demo ? 'Voorbeeldtraining' : 'Training ' + new Date().toLocaleDateString('nl-NL'));
+    const s = SL.newSession(b, demo ? 'Voorbeeldtraining' : defaultName());
     if(!demo&&b.polarName&&b.polar)s.files.polar=b.polarName;
     if (demo) { const d = SL.demo(); Object.assign(s, { raw: d.raw, events: d.events, polar: { rows: d.polar.rows, src: 'file' }, demo: true }); s.cfg.evOff = 2; s.cfg.dispOff = 2; s.files.log = 'Synthetische voorbeelddata'; }
     loading = true; adopt(s, process(s)); loading = false; touch(); await persist(); show(demo?'replay':'setup');
@@ -309,6 +311,7 @@ const WF = (() => {
         staged.files[item.kind] = item.name; staged.sources.push(source);
       }
       if (logParts.length) staged.raw = SL.mergeLogs(logParts);
+      if (staged.raw && staged.name === defaultName(staged.created)) staged.name = (staged.events?.events.some(e => /RaceStartGun/.test(e.type)) ? 'Wedstrijd ' : 'Training ') + dayText(staged.raw.t0, 'UTC');
       if (staged.raw) { staged.cfg.logOff = SL.logOffset(staged.raw, staged.cfg); staged.cfg.dispOff = (staged.cfg.evOff || 0) - staged.cfg.logOff; }
       const D = process(staged);
       if (staged.sources.slice(session.sources.length).some(x=>x.kind==='polar')) {
@@ -562,7 +565,7 @@ const WF = (() => {
         h('div', { class: 'form' }, clock('logOff', 'Logklok UTC + (uur)'), clock('evOff', 'Eventklok UTC + (uur)'), clock('dispOff', 'Weergave t.o.v. logklok (uur)'), clock('evShiftSec', 'Events extra verschuiven (seconden)', 1), clock('magVar', 'Magnetische variatie °O')),
         help('De logoffset wordt alleen gebruikt voor tijdstempels zonder tijdzone. Wijzig de weergave om labels te verschuiven; dit verandert geen meettijd.'),
         h('details', {}, h('summary', {}, Object.keys(A.raw.ch).length + ' kanalen — bekijk dekking'), table(['Kanaal', 'Gemeten', 'Kort aangehouden', 'Ontbreekt'], Object.keys(A.raw.ch).map(k => { const q = A.raw.diagnostics?.channels[k]; return [k, q?.observed ?? A.raw.n, q?.held || 0, q?.missing || 0]; }))),
-        A.D?.warn.length ? notice(A.D.warn.join(' ')) : help('Geen importwaarschuwingen.'), bar(btn('Events & zeilwissels', () => show('events')), btn('Kanaaltoewijzing', () => show('boat')))));
+        A.D?.warn.length ? notice(A.D.warn.join(' ')) : null, A.D?.notes?.length ? help(A.D.notes.join(' ')) : null, bar(btn('Events & zeilwissels', () => show('events')), btn('Kanaaltoewijzing', () => show('boat')))));
       c.append(selectionBar()); timePanel(c);
       c.append(bar(btn('Selectie als sessievenster', () => { if (!session.selections.analysis) return banner('Selecteer eerst een tijdvak.', true); const old = { ...A.cfg }; A.cfg.tStart = session.selections.analysis.start; A.cfg.tEnd = session.selections.analysis.end; if (!recompute()) A.cfg = old; show('setup'); }), btn('Volledig log verwerken', () => { A.cfg.tStart = A.cfg.tEnd = null; session.viewport = null; session.selections.analysis = null; recompute(); show('setup'); })));
 

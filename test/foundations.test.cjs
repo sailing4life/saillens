@@ -66,7 +66,7 @@ test('long held gaps cannot become stable phases or reliable manoeuvres', () => 
   assert.ok(result.phases.every(p => p.i1 <= 22 || p.i >= 29));
   const strict = analysis(raw, { phaseLen: 10, phaseGap: 0, maxHold: 0 });
   assert.ok(strict.phases.every(p => p.i1 <= 20 || p.i >= 29));
-  assert.ok(result.warn.some(s => /Gaps present/.test(s)));
+  assert.ok(result.notes.some(s => /gaten in het log/.test(s)));
 });
 
 test('derived channels do not mutate raw channels and repeated analysis is identical', () => {
@@ -221,7 +221,7 @@ test('legacy season records remain readable without silent replacement', () => {
 
 test('calibration refuses to pool different boats', () => {
   const phases = SL.seasonPool({ days: [record(), record(0, 'Other boat')] });
-  for (const result of [SL.calBsp({}, phases), SL.calWind(phases), SL.calAwa(phases), SL.calCurrent(phases, 0)]) assert.match(result.err, /one boat/);
+  for (const result of [SL.calBsp({}, phases), SL.calWind(phases), SL.calAwa(phases), SL.calCurrent(phases, 0)]) assert.match(result.err, /één boot/);
 });
 
 test('BSP solver uses each session magnetic variation without mixing current windows', () => {
@@ -233,7 +233,7 @@ test('BSP solver uses each session magnetic variation without mixing current win
   const result = SL.calBsp({ magVar: 0 }, phases);
   assert.equal(result.err, undefined); near(result.k, 1); near(result.delta, 0);
   const separate = phases.map((p, i) => ({ ...p, t: base + i * 1000, sessionId: 'one-heading-' + (i % 2) }));
-  assert.match(SL.calBsp({}, separate).err, /two 15-minute/);
+  assert.match(SL.calBsp({}, separate).err, /twee kwartieren/);
 });
 
 test('RaceReplay missing mode stays unknown; dates and decimal commas parse correctly', () => {

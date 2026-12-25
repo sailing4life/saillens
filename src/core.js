@@ -341,17 +341,17 @@ function process(raw, opt) {
     if (!ch[k].every(fin)) return (ch[k] = Float64Array.from(ch[k]));
     return null;
   };
-  const warn = [];
+  const warn = [], notes = [];
   for (const k of Object.keys(ch)) if (raw.age && raw.age[k]) { ch[k] = Float64Array.from(ch[k]); for (let i = 0; i < n; i++) if (raw.age[k][i] > cfg.maxHold) ch[k][i] = NaN; }
   if (raw.diagnostics) {
     const q = raw.diagnostics;
-    if (q.invalidTimes) warn.push(q.invalidTimes + ' rows skipped because their timestamps were invalid.');
-    if (q.outOfOrder) warn.push(q.outOfOrder + ' out-of-order timestamps were placed in chronological order.');
-    if (q.invalidValues) warn.push(q.invalidValues + ' non-numeric channel values were ignored.');
-    if (q.aggregatedSamples) warn.push('Subsecond samples averaged into 1-second analysis bins. The workspace retains the original source files.');
-    if (['BSP', 'TWA', 'TWS', 'AWA', 'AWS'].some(k => q.channels[k] && q.channels[k].observed < n)) warn.push('Gaps present: values are held for at most ' + cfg.maxHold + ' seconds. Beyond that, the channel has no valid measurement. See import quality in Setup.');
+    if (q.invalidTimes) warn.push(q.invalidTimes + ' regels met een ongeldige tijd zijn overgeslagen.');
+    if (q.outOfOrder) warn.push(q.outOfOrder + ' regels stonden niet op tijdvolgorde en zijn gesorteerd.');
+    if (q.invalidValues) warn.push(q.invalidValues + ' waarden waren geen getal en zijn overgeslagen.');
+    if (q.aggregatedSamples) notes.push('Metingen binnen één seconde zijn gemiddeld. De originele bestanden blijven bewaard.');
+    if (['BSP', 'TWA', 'TWS', 'AWA', 'AWS'].some(k => q.channels[k] && q.channels[k].observed < n)) notes.push('Er zitten gaten in het log. Een waarde blijft hoogstens ' + cfg.maxHold + ' s geldig; daarna telt dat kanaal niet mee.');
   }
-  if (raw.timeBasis === 'utc' && cfg.logOff) warn.push('The log contains UTC timestamps; the log UTC offset setting is ignored.');
+  if (raw.timeBasis === 'utc' && cfg.logOff) warn.push('Het log heeft UTC-tijden; de ingestelde logklok wordt niet gebruikt.');
   const invalid = new Uint8Array(n);
   for (const r of opt.invalidRanges || []) {
     const lo = Math.max(0, Math.floor((r.start - raw.t0) / 1000)), hi = Math.min(n, Math.ceil((r.end - raw.t0) / 1000));
@@ -385,7 +385,7 @@ function process(raw, opt) {
       if (twa && !fin(twa[i])) twa[i] = wind.twa;
       if (tws && !fin(tws[i])) tws[i] = wind.tws;
     }
-    if (missing.length) warn.push(missing.join('/') + ' missing; computed from AWA, AWS and BSP.');
+    if (missing.length) warn.push(missing.join('/') + ' ontbreekt en is berekend uit AWA, AWS en BSP.');
   }
   const calibrated = applyCalib(ch, n, opt.calib, loggedTws);
   for (const k of ['BSP', 'TWA', 'TWS']) if (!ch[k]) { need(k); warn.push(k + ' ontbreekt: bijbehorende analyses zijn niet beschikbaar. Koppel een kanaal bij bootinstellingen.'); }
@@ -398,7 +398,7 @@ function process(raw, opt) {
   if (cfg.tStart != null) i0 = Math.max(0, Math.round((cfg.tStart - raw.t0) / 1000)); else if (L.dayStart != null) i0 = Math.max(0, L.dayStart);
   if (cfg.tEnd != null) i1 = Math.min(n, Math.round((cfg.tEnd - raw.t0) / 1000)); else if (L.dayStop != null) i1 = Math.min(n, L.dayStop);
   if (i1 <= i0) throw new Error('The selected time window / event file does not overlap the log. Check times and UTC offsets.');
-  if (i1 - i0 < cfg.phaseLen) warn.push('Selected window is shorter than one phase.');
+  if (i1 - i0 < cfg.phaseLen) warn.push('Het gekozen tijdvak is korter dan één fase.');
   const magVar = cfg.magVar != null ? cfg.magVar : 0, logMagVar = ch.MagVar ? (median(ch.MagVar.subarray(i0, i1)) || 0) : null;
 
   // polar source
@@ -524,7 +524,7 @@ function process(raw, opt) {
   const formulaDiagnostics = opt.formulas?.length ? SL.evaluateFormulas(ch, opt.originalChannels || raw.ch, opt.formulas, n) : [];
   for (const q of formulaDiagnostics) if (q.missing.length) warn.push(q.name + ': ontbrekende kanalen ' + q.missing.join(', '));
   const formulaAngles = new Set((opt.formulas || []).filter(d => d.type === 'angle').map(d => d.name));
-  const D = { cfg, raw, ch, n, i0, i1, tack, mode, L, mans, phases:[], magVar, logMagVar, P, polarSrc: src, warn, calibrated, invalid, formulaDiagnostics, formulaAngles: [...formulaAngles] };
+  const D = { cfg, raw, ch, n, i0, i1, tack, mode, L, mans, phases:[], magVar, logMagVar, P, polarSrc: src, warn, notes, calibrated, invalid, formulaDiagnostics, formulaAngles: [...formulaAngles] };
   D.phaseDiagnostics = generatePhases(D,opt,confidentMode,normalized);
   if(opt.phaseBuild)SL.phaseBuild(D,opt.phaseBuild);
   D.legs = buildLegs(D); D.sum = summary(D);
@@ -648,8 +648,8 @@ function replayWindows(D, seconds, ch, excludeTurns) {
 }
 function analyse(raw, opt) {
   let D = process(raw, opt);
-  if (opt.learnPolar && D.polarSrc === 'none' && D.phases.length >= 40) { const rows = learnPolar(D.phases, 0.7); if (rows.length) { D = process(raw, { ...opt, polar: makePolar(rows, 'learned') }); D.warn.push('No polar loaded and no targets in the log: percentages are relative to a polar learned from this data.'); } }
-  if (D.polarSrc === 'none') D.warn.push('No polar available: load a polar file to get BSPpol%, targets and VMG%.');
+  if (opt.learnPolar && D.polarSrc === 'none' && D.phases.length >= 40) { const rows = learnPolar(D.phases, 0.7); if (rows.length) { D = process(raw, { ...opt, polar: makePolar(rows, 'learned') }); D.warn.push('Geen polar en geen targets in het log: percentages zijn ten opzichte van een polar die uit deze data is geschat.'); } }
+  if (D.polarSrc === 'none') D.warn.push('Geen polar geladen: BSPpol%, targets en VMG% ontbreken.');
   return D;
 }
 function avgPh(ps, k) { return (ANG.test(k) ? cmean : mean)(ps.map(p => p.v[k])); }
@@ -722,9 +722,9 @@ function gbm(X, y, idx, o) {
 }
 const r2 = (y, p, idx) => { let m = 0; for (const i of idx) m += y[i]; m /= idx.length; let a = 0, b = 0; for (const i of idx) { a += (y[i] - p[i]) ** 2; b += (y[i] - m) ** 2; } return b > 0 ? 1 - a / b : 0; };
 function driverModel(phases, target, feats) {
-  const ps = phases.filter(p => fin(p.v[target])); const n = ps.length; if (n < 40) return { err: 'Need at least 40 phases with ' + target + ' (have ' + n + ').' };
+  const ps = phases.filter(p => fin(p.v[target])); const n = ps.length; if (n < 40) return { err: 'Minstens 40 fases met ' + target + ' nodig (nu ' + n + ').' };
   feats = feats.filter(f => ps.filter(p => fin(p.v[f])).length > n * 0.8 && sd(ps.map(p => p.v[f])) > 1e-6);
-  if (feats.length < 2) return { err: 'Not enough usable input channels.' };
+  if (feats.length < 2) return { err: 'Te weinig bruikbare meetkanalen.' };
   const X = feats.map(f => { const md = median(ps.map(p => p.v[f])); return Float64Array.from(ps, p => fin(p.v[f]) ? p.v[f] : md); });
   const lo = quant(ps.map(p => p.v[target]), 0.01), hi = quant(ps.map(p => p.v[target]), 0.99);
   const y = Float64Array.from(ps, p => Math.min(hi, Math.max(lo, p.v[target]))), all = [...Array(n).keys()];
@@ -754,7 +754,7 @@ function modeClusters(phases, mode) {
   const lab = kmeans(ps.map(p => [p.v['ΔTWA'], p.v['BSP_trg%']]), 3), cl = [];
   for (let c = 0; c < 3; c++) { const g = ps.filter((p, i) => lab[i] === c); if (!g.length) continue; cl.push({ c, n: g.length, dTwa: mean(g.map(p => p.v['ΔTWA'])), bspTrg: mean(g.map(p => p.v['BSP_trg%'])), vmgPct: mean(g.map(p => p.v['VMG%'])), heel: mean(g.map(p => Math.abs(p.v.Heel))), tws: mean(g.map(p => p.v.TWS)) }); }
   const up = mode === 'Upwind'; cl.sort((a, b) => a.dTwa - b.dTwa);
-  const nm = up ? ['High mode (pinching)', 'On target angle', 'Low mode (footing)'] : ['Hot mode (sailing high)', 'On target angle', 'Deep mode (soaking)'];
+  const nm = up ? ['Hoog', 'Op de targethoek', 'Laag en snel'] : ['Hoog en snel', 'Op de targethoek', 'Diep'];
   cl.forEach((c, i) => c.name = nm[cl.length === 3 ? i : Math.min(i * 2, 2)]);
   return { ps, lab, cl };
 }

@@ -4,7 +4,7 @@ const $ = (s, r = document) => r.querySelector(s);
 function h(tag, attrs, ...kids) { const e = document.createElement(tag); for (const k in attrs || {}) { const v = attrs[k]; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'html') e.innerHTML = v; else if (k === 'style') e.style.cssText = v; else if (v !== false && v != null) e.setAttribute(k, v); } for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c); return e; }
 const replayUnit=k=>k.endsWith('%')?'%':/^(TWS|MWS|CUR_RATE|BSP|VMG|SOG|AWS|Target_BSP|Polar_BSP|BSP-SOG|ΔBSP|ΔVMG)$/.test(k)?'kn':
     SL.ANG.test(k)||/^(absTWA|absAWA|TWA|AWA|MWA|abs_heel|abs_rudder|Heel|Rudder|Trim|Leeway|ΔTWA|Target_TWA)$/.test(k)?'°':'';
-const fin = Number.isFinite, f1 = (v, d = 1) => fin(v) ? v.toFixed(d) : '–';
+const fin = Number.isFinite, f1 = (v, d = 1) => fin(v) ? v.toFixed(d).replace(/^-(0(\.0+)?)$/, '$1') : '–';
 const A = { scope: 'day', S: null, SP: [], SK: new Set(), sdays: null, raw: null, events: null, polar: null, cfg: { ...SL.DEF, dispOff: 0 }, D: null, cur: 0, demo: false, files: {}, filt: { sails: '', leg: '', tack: '', day: '' }, tab: 'setup', playing: false, speed: 30 };
 const pad2 = n => String(n).padStart(2, '0');
 function tparts(ms) { const d = new Date(ms + A.cfg.dispOff * 36e5); return [d.getUTCFullYear(), pad2(d.getUTCMonth() + 1), pad2(d.getUTCDate()), pad2(d.getUTCHours()), pad2(d.getUTCMinutes()), pad2(d.getUTCSeconds())]; }
@@ -81,8 +81,10 @@ function table(head, rows, cls) {
   t.append(tb); return h('div', { class: 'scroll' }, t);
 }
 const heat = (v, sc) => fin(v) ? 'background:' + alpha(sc.col(v), 0.55) : '';
-const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, o === '' ? 'All' : o))); return s; };
-const field = (lab, ctl) => h('label', { class: 'field' }, h('span', {}, lab), ctl);
+/* Stored option values stay as they are; only the visible label is translated. */
+const OPT = { '': 'Alle', All: 'Alle', None: 'Geen', 'Local (smooth)': 'Vloeiend', 'Local (tight)': 'Vloeiend, strak', 'Robust local': 'Vloeiend, robuust', 'Straight line': 'Rechte lijn', 'Curve (quadratic)': 'Kromme lijn', 'Binned median': 'Mediaan per blok', seconds: 'Seconden', phases: 'Fases', Gybe: 'Gijp', Sails: 'Zeilen', 'Race leg': 'Rak', Day: 'Dag', Mode: 'Vaarmodus', Tack: 'Boeg', 'TWS bin': 'Windband', Racing: 'Alleen races', 'Move points': 'Punten verplaatsen', 'Paint cells': 'Cellen kleuren', '(erase)': '(wissen)' };
+const sel = (id, opts, val, on) => { const s = h('select', { id, onchange: e => on(e.target.value) }, opts.map(o => h('option', { value: o, selected: o === val ? '' : null }, Object.hasOwn(OPT, o) ? OPT[o] : o))); return s; };
+const field = (lab, ctl) => h('label', { class: 'field' + (ctl && ctl.type === 'checkbox' ? ' check' : '') }, h('span', {}, lab), ctl);
 
 /* ---- phase filtering ---- */
 function phases(mode) { const f = A.filt; return pool().filter(p => (!f.day || !season() || p.day === f.day) && (!mode || mode === 'All' || p.mode === mode || (mode === 'Reaching' && p.mode === 'BroadReaching')) && (!f.sails || p.sails === f.sails) && (!f.leg || p.raceLeg === f.leg || (f.leg === 'Racing' && p.race)) && (!f.tack || p.tack === f.tack)); }
@@ -97,8 +99,8 @@ function filterBar(redraw) {
     return [field('Rak',input)];
   }
   const u = k => [...new Set(pool().map(k))].sort();
-  return (season() ? [field('Day', sel('f-day', [''].concat(u(p => p.day)), A.filt.day, v => { A.filt.day = v; redraw(); }))] : []).concat([field('Sails', sel('f-sails', [''].concat(u(p => p.sails)), A.filt.sails, v => { A.filt.sails = v; redraw(); })),
-    field('Race / leg', sel('f-leg', ['', 'Racing'].concat(u(p => p.raceLeg).filter(x => x !== '-')), A.filt.leg, v => { A.filt.leg = v; redraw(); })),
+  return (season() ? [field('Dag', sel('f-day', [''].concat(u(p => p.day)), A.filt.day, v => { A.filt.day = v; redraw(); }))] : []).concat([field('Zeilen', sel('f-sails', [''].concat(u(p => p.sails)), A.filt.sails, v => { A.filt.sails = v; redraw(); })),
+    field('Rak', sel('f-leg', ['', 'Racing'].concat(u(p => p.raceLeg).filter(x => x !== '-')), A.filt.leg, v => { A.filt.leg = v; redraw(); })),
     field('Tack', sel('f-tack', ['', 'Port', 'Stbd'], A.filt.tack, v => { A.filt.tack = v; redraw(); }))]);
 }
 function varList() { const first = ['TWS', 'absTWA', 'TWA', 'BSP', 'BSPpol%', 'BSP_trg%', 'VMG', 'VMG%', 'ΔBSP', 'ΔTWA', 'ΔVMG', 'ΔVMG%', 'Heel', 'Heel_norm', 'abs_heel', 'Rudder', 'Rudder_norm', 'abs_rudder', 'Forestay', 'Trim', 'Leeway', 'AWA', 'absAWA', 'AWS', 'TWD', 'HDG', 'COG', 'SOG', 'BSP-SOG', 'HDG-COG'].filter(hasVar); const skip = /^(Lat|Lon|GPS|Gps|PDOP|Altitude|GeoSep|Mk |Port l|Stbd l|TWD[+-]|DistToLn|Rch|TmTo|Burn|BelowLn|GunBlw|User|HPE|DiffStn|MagVar|Stbd tack)/; const all = season() ? [...A.SK] : Object.keys(A.D.ch); return first.concat(all.filter(k => !first.includes(k) && !skip.test(k)).sort()); }
@@ -107,41 +109,41 @@ function varList() { const first = ['TWS', 'absTWA', 'TWA', 'BSP', 'BSPpol%', 'B
 function blkSummary(c) {
   const D = A.D, s = D.sum, m = (A.events && A.events.meta) || {}, pc = (a, b) => b ? (a / b * 100).toFixed(1) + '%' : '';
   c.append(h('div', { class: 'cols' },
-    h('div', {}, table(['', ''], [['Boat', A.cfg.boat || m.boat || '–'], ['Event / location', [m.desc, m.location].filter(Boolean).join(' · ') || '–'], ['Day type', m.daytype || '–'], ['Start', dstr(s.t0)], ['End', dstr(s.t1)], ['Sails used', s.sails.join(', ') || '–'], ['Polar', D.polarSrc === 'file' ? (A.files.polar || 'loaded file') : D.polarSrc === 'log' ? 'targets logged by Expedition' : D.polarSrc === 'learned' ? 'learned from this data' : 'none']], 'kv')),
-    h('div', {}, table(['Stats', 'Min', 'Avg', 'Max'], [['BSP (kn)', f1(s.BSP.min), { t: f1(s.BSP.avg), c: 'b' }, f1(s.BSP.max)], ['TWS (kn)', f1(s.TWS.min), { t: f1(s.TWS.avg), c: 'b' }, f1(s.TWS.max)], s.TWD ? ['TWD (°)', f1(s.TWD.min, 0), { t: f1(s.TWD.avg, 0), c: 'b' }, f1(s.TWD.max, 0)] : ['TWD', '–', '–', '–'],
-      ['Tacks / gybes', s.tacks + ' / ' + s.gybes, '', ''], ['Sailing time', dur(s.sailing), '', ''], ['Active (pol% > 80)', dur(s.active), pc(s.active, s.sailing), ''], ['Racing', dur(s.racing), pc(s.racing, s.sailing), ''], ['Trip distance', f1(s.dist, 2) + ' nm', '', ''], ['Phases', D.phases.length + ' × ' + D.cfg.phaseLen + ' s', '', '']], 'num'))));
+    h('div', {}, table(['', ''], [['Boot', A.cfg.boat || m.boat || '–'], ['Evenement / locatie', [m.desc, m.location].filter(Boolean).join(' · ') || '–'], ['Soort dag', m.daytype || '–'], ['Start', dstr(s.t0)], ['Einde', dstr(s.t1)], ['Zeilen', s.sails.join(', ') || '–'], ['Polar', D.polarSrc === 'file' ? (A.files.polar || 'geladen bestand') : D.polarSrc === 'log' ? 'targets uit Expedition' : D.polarSrc === 'learned' ? 'geschat uit deze data' : 'geen']], 'kv')),
+    h('div', {}, table(['', 'Min', 'Gemiddeld', 'Max'], [['BSP (kn)', f1(s.BSP.min), { t: f1(s.BSP.avg), c: 'b' }, f1(s.BSP.max)], ['TWS (kn)', f1(s.TWS.min), { t: f1(s.TWS.avg), c: 'b' }, f1(s.TWS.max)], s.TWD ? ['TWD (°)', f1(s.TWD.min, 0), { t: f1(s.TWD.avg, 0), c: 'b' }, f1(s.TWD.max, 0)] : ['TWD', '–', '–', '–'],
+      ['Tacks / gijpen', s.tacks + ' / ' + s.gybes, '', ''], ['Vaartijd', dur(s.sailing), '', ''], ['Actief (pol% > 80)', dur(s.active), pc(s.active, s.sailing), ''], ['In race', dur(s.racing), pc(s.racing, s.sailing), ''], ['Afstand', f1(s.dist, 2) + ' nm', '', ''], ['Fases', D.phases.length + ' × ' + D.cfg.phaseLen + ' s', '', '']], 'num'))));
 }
 const TWAB = [35, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170];
 const nearest = (arr, v) => arr.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, arr[0]);
 function blkBins(c, v) {
-  const ps = phases(), bin = {}; if (!ps.length) { c.append(h('p', { class: 'muted' }, 'No phases match the current filter.')); return; }
+  const ps = phases(), bin = {}; if (!ps.length) { c.append(h('p', { class: 'muted' }, 'Geen fases binnen dit filter.')); return; }
   for (const p of ps) { const k = Math.max(4, Math.round(p.v.TWS / 2) * 2) + '|' + nearest(TWAB, Math.abs(p.v.TWA)); (bin[k] = bin[k] || []).push(p); }
   const tws = [...new Set(Object.keys(bin).map(k => +k.split('|')[0]))].sort((a, b) => b - a), used = TWAB.filter(a => tws.some(w => bin[w + '|' + a]));
   const mx = Math.max(...Object.values(bin).map(b => b.length)), sails = catInfo('Sails'), vs = v ? scale(v, ps.map(p => p.v[v])) : null;
   const mk = (title, cell) => h('div', {}, h('h4', {}, title), table(['TWS \\ TWA'].concat(used), tws.map(w => [{ t: w, c: 'b' }].concat(used.map(a => { const b = bin[w + '|' + a]; return b ? cell(b) : ''; }))), 'num bins'));
-  c.append(mk('Bin count (phases)', b => ({ t: b.length, s: 'background:' + alpha(css('--seq1'), 0.08 + 0.5 * b.length / mx) })),
-    mk('Sails up (most used in bin)', b => { const sname = SL.mostCommon(b.map(p => p.sails)); return { t: sname, s: 'background:' + alpha(sails.col(sails.all.includes(sname) ? sname : 'Other'), 0.3) + ';font-size:10px' }; }));
-  if (v) c.append(mk('Average ' + v, b => { const x = SL.mean(b.map(p => p.v[v])); return { t: f1(x, /%/.test(v) ? 0 : 1), s: heat(x, vs) }; }));
+  c.append(mk('Aantal fases', b => ({ t: b.length, s: 'background:' + alpha(css('--seq1'), 0.08 + 0.5 * b.length / mx) })),
+    mk('Meest gebruikte zeil', b => { const sname = SL.mostCommon(b.map(p => p.sails)); return { t: sname, s: 'background:' + alpha(sails.col(sails.all.includes(sname) ? sname : 'Other'), 0.3) + ';font-size:10px' }; }));
+  if (v) c.append(mk('Gemiddelde ' + v, b => { const x = SL.mean(b.map(p => p.v[v])); return { t: f1(x, /%/.test(v) ? 0 : 1), s: heat(x, vs) }; }));
 }
 function blkLegs(c) {
-  const D = A.D; if (!D.legs.length) { c.append(h('p', { class: 'muted' }, 'No legs found.')); return; }
+  const D = A.D; if (!D.legs.length) { c.append(h('p', { class: 'muted' }, 'Geen rakken gevonden.')); return; }
   const ex = ['Forestay'].concat(manualKeys()).filter(hasVar), s1 = scale('BSPpol%', []), s2 = scale('ΔTWA', [6]);
   const ar = { Upwind: '↑ Up', Downwind: '↓ Down', Reaching: '→ Reach', BroadReaching: '↘ Broad' };
   const tlm = {}; SL.timeLost(D).legs.forEach(l => { tlm[l.name] = l; });
-  c.append(table(['Leg', 'Mode', 'Duration', 'Sails', 'Ph', 'TWS', 'BSP', 'BSP_trg%', 'BSPpol%', 'TWA', 'ΔTwaTrg', 'VMG', 'VMG%', 'Heel', 'Rudder'].concat(ex, ['Lost s', 'Tacks', 'Fav %']),
+  c.append(table(['Rak', 'Koers', 'Duur', 'Zeilen', 'Fases', 'TWS', 'BSP', 'BSP_trg%', 'BSPpol%', 'TWA', 'ΔTwaTrg', 'VMG', 'VMG%', 'Heel', 'Rudder'].concat(ex, ['Verlies s', 'Manoeuvres', 'Gunstige boeg %']),
     D.legs.map(l => [{ t: l.name, c: 'b' }, ar[l.mode], dur(l.dur), l.sails, l.n, f1(l.v.TWS), f1(l.v.BSP, 2), { t: f1(l.v['BSP_trg%']), s: heat(l.v['BSP_trg%'], s1) }, { t: f1(l.v['BSPpol%']), s: heat(l.v['BSPpol%'], s1) }, f1(l.v.absTWA), { t: f1(l.v['ΔTWA']), s: heat(-Math.abs(l.v['ΔTWA']) + 3, s2) }, f1(l.v.VMG, 2), { t: f1(l.v['VMG%']), s: heat(l.v['VMG%'], s1) }, f1(l.v.Heel), f1(l.v.Rudder)].concat(ex.map(k => f1(l.v[k], 2)), tlm[l.name] ? [{ t: f1(tlm[l.name].total, 0), c: 'b' }, tlm[l.name].tacks, fin(tlm[l.name].fav) ? f1(tlm[l.name].fav, 0) : '–'] : ['', '', ''])), 'num'));
 }
 function blkDist(c, mode) {
   const D = A.D, md = SL.MODES.indexOf(mode), vars = ['TWS', 'absTWA', 'BSPpol%', 'BSP_trg%', 'abs_heel', 'abs_rudder'].filter(k => D.ch[k]);
-  const g = h('div', { class: 'grid2' }), jobs = []; c.append(legend([[css('--port'), 'Port'], [css('--stbd'), 'Stbd']]), g);
+  const g = h('div', { class: 'grid2' }), jobs = []; c.append(legend([[css('--port'), 'Bakboord'], [css('--stbd'), 'Stuurboord']]), g);
   for (const k of vars) {
     const a = D.ch[k], P = [], S = []; for (let i = D.i0; i < D.i1; i++) if (D.mode[i] === md && D.ch.BSP[i] > D.cfg.minBsp && fin(a[i])) (D.tack[i] < 0 ? P : S).push(a[i]);
     const all = P.concat(S); if (all.length < 30) continue; let lo = SL.quant(all, 0.01), hi = SL.quant(all, 0.99); if (/%/.test(k)) { lo = Math.max(lo, 80); hi = Math.min(hi, 120); }
     const nb = 30, w = (hi - lo) / nb || 1, hp = new Array(nb).fill(0), hs = new Array(nb).fill(0); for (const v of P) { const b = Math.floor((v - lo) / w); if (b >= 0 && b < nb) hp[b]++; } for (const v of S) { const b = Math.floor((v - lo) / w); if (b >= 0 && b < nb) hs[b]++; }
     const tot = all.length, mx = Math.max(...hp, ...hs) / tot * 100, cv = h('canvas'); g.append(h('div', {}, cv));
     jobs.push(() => {
-    const p = plot(cv, { xr: [lo, hi], yr: [0, mx * 1.1], xl: k, yl: 'time %', title: k + ' · ' + mode, h: 200 }), bw = Math.max(1, (p.X(lo + w) - p.X(lo)) / 2 - 1);
-    for (let b = 0; b < nb; b++) for (const [arr, col, off] of [[hp, css('--port'), 0], [hs, css('--stbd'), bw + 1]]) { if (!arr[b]) continue; const y = p.Y(arr[b] / tot * 100), x = p.X(lo + b * w) + off; p.c.fillStyle = col; p.c.fillRect(x, y, bw, p.H - p.pb - y); cv._hits.push([x + bw / 2, y, `${k} ${f1(lo + b * w)}–${f1(lo + (b + 1) * w)}<br>${off ? 'Stbd' : 'Port'}: ${(arr[b] / tot * 100).toFixed(1)}% of time`]); }
+    const p = plot(cv, { xr: [lo, hi], yr: [0, mx * 1.1], xl: k, yl: '% van de tijd', title: k + ' · ' + mode, h: 200 }), bw = Math.max(1, (p.X(lo + w) - p.X(lo)) / 2 - 1);
+    for (let b = 0; b < nb; b++) for (const [arr, col, off] of [[hp, css('--port'), 0], [hs, css('--stbd'), bw + 1]]) { if (!arr[b]) continue; const y = p.Y(arr[b] / tot * 100), x = p.X(lo + b * w) + off; p.c.fillStyle = col; p.c.fillRect(x, y, bw, p.H - p.pb - y); cv._hits.push([x + bw / 2, y, `${k} ${f1(lo + b * w)}–${f1(lo + (b + 1) * w)}<br>${off ? 'Stuurboord' : 'Bakboord'}: ${(arr[b] / tot * 100).toFixed(1)}% van de tijd`]); }
     });
   }
   jobs.forEach(j => j());
@@ -185,7 +187,7 @@ function blkPerf(c, mode, by) {
   c.append(legend(ci.all.filter(k => ps.some(p => ci.key(p) === k)).map(k => [ci.col(k), k]).concat([[css('--muted'), '● port tack'], [css('--muted'), 'stbd tack', 'tri']])));
   if (mode === 'Reaching') { blkXY(c, { ps, x: 'absTWA', y: 'BSPpol%', by: by === 'Tack' ? 'TWS bin' : by, title: 'BSPpol% vs |TWA| (reaching)', zero: 100, h: 340, ysuf: '%' }); return; }
   const up = mode === 'Upwind';
-  for (const [y, n] of [['ΔBSP', ['Faster', 'Slower']], ['ΔTWA', ['Lower', 'Higher']], ['ΔVMG', ['Better', 'Worse']], ['ΔVMG%', ['Better', 'Worse']]])
+  for (const [y, n] of [['ΔBSP', ['Sneller', 'Langzamer']], ['ΔTWA', ['Lager', 'Hoger']], ['ΔVMG', ['Beter', 'Slechter']], ['ΔVMG%', ['Beter', 'Slechter']]])
     blkXY(c, { ps, x: 'TWS', y, by, zero: 0, notes: n, h: 190, xl: y === 'ΔVMG%' ? 'TWS (kn)' : '', ysuf: y === 'ΔTWA' ? '°' : y === 'ΔVMG%' ? '%' : '' });
 }
 /* track map */
@@ -294,14 +296,14 @@ function drawMap(cv, o) {
 function blkCal(c, off) {
   const D = A.D, ct = SL.calTable(D), keys = ['TWS', 'TWA', 'Heel', 'BSP', 'SOG', 'BSP-SOG', 'BSP/SOG%', 'HDG', 'COG', 'HDG-COG', 'CUR_DIR', 'CUR_RATE'];
   const rows = []; for (const g of ct) { for (const r of g.rows) rows.push([{ t: g.mode, c: 'b' }, { t: r.tack, s: 'background:' + alpha(css(r.tack === 'Port' ? '--port' : '--stbd'), 0.18) }, r.n].concat(keys.map(k => f1(r[k], k === 'BSP' || k === 'SOG' || k === 'BSP-SOG' ? 2 : 1)))); if (g.rows.length === 2) rows.push(['', { t: 'Δ P−S', c: 'b' }, ''].concat(keys.map(k => ({ t: /HDG$|COG$/.test(k) && k !== 'HDG-COG' ? '' : k === 'CUR_DIR' ? f1(SL.w180(g.rows[0][k] - g.rows[1][k]), 0) : f1(g.rows[0][k] - g.rows[1][k], 2), c: 'b' })))); }
-  c.append(h('h4', {}, 'Boat speed: port vs starboard'), table(['Mode', 'Tack', '#Ph'].concat(keys), rows, 'num'), h('p', { class: 'muted' }, 'BSP−SOG that differs by tack points at a paddle-wheel offset or heel correction; an equal offset on both tacks is current or a BSP scale error. HDG−COG mirrors leeway plus current.'));
+  c.append(h('h4', {}, 'Bootsnelheid per boeg'), table(['Koers', 'Boeg', 'Fases'].concat(keys), rows, 'num'), h('p', { class: 'muted' }, 'Verschilt BSP−SOG per boeg, dan wijst dat op het logwiel of de hellingcorrectie. Is het op beide boegen gelijk, dan is het stroom of een schaalfout. HDG−COG is leeway plus stroom.'));
   const aw = SL.awaTable(D, off || 0); if (aw.some(Boolean)) {
-    const r2 = []; for (let k = 0; k < 4; k += 2) { const a = aw[k], b = aw[k + 1]; for (const x of [a, b]) if (x) r2.push([{ t: x.lab, c: 'b' }, x.n, f1(x.oAWA), { t: f1(x.nAWA), c: 'hl' }, f1(x.oTWS), { t: f1(x.nTWS), c: 'hl' }, f1(x.oTWA), { t: f1(x.nTWA), c: 'hl' }]); if (a && b) r2.push([{ t: 'delta', c: 'b' }, '', f1(a.oAWA - b.oAWA), { t: f1(a.nAWA - b.nAWA), c: 'hl b' }, f1(a.oTWS - b.oTWS), { t: f1(a.nTWS - b.nTWS), c: 'hl b' }, f1(a.oTWA - b.oTWA), { t: f1(a.nTWA - b.nTWA), c: 'hl b' }]); }
-    c.append(h('h4', {}, 'AWA offset check (offset ' + f1(off || 0) + '°)'), table(['', '#Ph', 'old AWA', 'new AWA', 'old TWS', 'new TWS', 'old TWA', 'new TWA'], r2, 'num'), h('p', { class: 'muted' }, 'True wind is recomputed here from AWA, AWS and BSP only (no leeway or upwash tables), so compare old against new, not against the logged TWA. A positive offset increases AWA on starboard tack.'));
+    const r2 = []; for (let k = 0; k < 4; k += 2) { const a = aw[k], b = aw[k + 1]; for (const x of [a, b]) if (x) r2.push([{ t: x.lab, c: 'b' }, x.n, f1(x.oAWA), { t: f1(x.nAWA), c: 'hl' }, f1(x.oTWS), { t: f1(x.nTWS), c: 'hl' }, f1(x.oTWA), { t: f1(x.nTWA), c: 'hl' }]); if (a && b) r2.push([{ t: 'verschil', c: 'b' }, '', f1(a.oAWA - b.oAWA), { t: f1(a.nAWA - b.nAWA), c: 'hl b' }, f1(a.oTWS - b.oTWS), { t: f1(a.nTWS - b.nTWS), c: 'hl b' }, f1(a.oTWA - b.oTWA), { t: f1(a.nTWA - b.nTWA), c: 'hl b' }]); }
+    c.append(h('h4', {}, 'Proef met AWA-offset (' + f1(off || 0) + '°)'), table(['', 'Fases', 'AWA oud', 'AWA nieuw', 'TWS oud', 'TWS nieuw', 'TWA oud', 'TWA nieuw'], r2, 'num'), h('p', { class: 'muted' }, 'Ware wind is hier alleen uit AWA, AWS en BSP berekend. Vergelijk dus oud met nieuw, niet met de gelogde TWA. Een positieve offset vergroot AWA op stuurboord.'));
   }
-  const sc = scale('ΔTWD', [8]), g = h('div', { class: 'cols' }); c.append(h('h4', {}, 'Wand offset and upwash, manoeuvre by manoeuvre'), g);
-  for (const [ty, lab] of [['Tack', 'Upwind: across each tack'], ['Gybe', 'Downwind: across each gybe']]) { const r = SL.twdPairs(D, ty, off ? off : null); if (!r.length) { g.append(h('div', {}, h('p', { class: 'muted' }, lab + ': no usable pairs.'))); continue; }
+  const sc = scale('ΔTWD', [8]), g = h('div', { class: 'cols' }); c.append(h('h4', {}, 'Masttopoffset en upwash per manoeuvre'), g);
+  for (const [ty, lab] of [['Tack', 'Aan de wind, per tack'], ['Gybe', 'Voor de wind, per gijp']]) { const r = SL.twdPairs(D, ty, off ? off : null); if (!r.length) { g.append(h('div', {}, h('p', { class: 'muted' }, lab + ': geen bruikbare paren.'))); continue; }
     const m = k => SL.mean(r.map(x => x[k])), rr = r.map(x => [tstr(iT(x.i)), f1(x.tws), f1(x.awaP), f1(x.awaS), { t: f1(x.awaP - x.awaS), s: heat(x.awaP - x.awaS, sc) }, f1(x.twaP), f1(x.twaS), { t: f1(x.twaP - x.twaS), s: heat(x.twaP - x.twaS, sc) }, f1(x.P), f1(x.S), { t: f1(x.d), s: heat(x.d, sc) }]);
-    rr.push([{ t: 'Mean', c: 'b' }, { t: f1(m('tws')), c: 'b' }, { t: f1(m('awaP')), c: 'b' }, { t: f1(m('awaS')), c: 'b' }, { t: f1(m('awaP') - m('awaS')), c: 'b' }, { t: f1(m('twaP')), c: 'b' }, { t: f1(m('twaS')), c: 'b' }, { t: f1(m('twaP') - m('twaS')), c: 'b' }, { t: f1(SL.cmean(r.map(x => x.P))), c: 'b' }, { t: f1(SL.cmean(r.map(x => x.S))), c: 'b' }, { t: f1(m('d')), c: 'b' }]);
-    g.append(h('div', {}, h('p', { class: 'b' }, lab), table(['Time', 'TWS', 'AWA port', 'AWA stbd', 'ΔAWA', 'TWA port', 'TWA stbd', 'ΔTWA', 'TWD port', 'TWD stbd', 'ΔTWD'], rr, 'num'))); }
+    rr.push([{ t: 'Gemiddeld', c: 'b' }, { t: f1(m('tws')), c: 'b' }, { t: f1(m('awaP')), c: 'b' }, { t: f1(m('awaS')), c: 'b' }, { t: f1(m('awaP') - m('awaS')), c: 'b' }, { t: f1(m('twaP')), c: 'b' }, { t: f1(m('twaS')), c: 'b' }, { t: f1(m('twaP') - m('twaS')), c: 'b' }, { t: f1(SL.cmean(r.map(x => x.P))), c: 'b' }, { t: f1(SL.cmean(r.map(x => x.S))), c: 'b' }, { t: f1(m('d')), c: 'b' }]);
+    g.append(h('div', {}, h('p', { class: 'b' }, lab), table(['Tijd', 'TWS', 'AWA BB', 'AWA SB', 'ΔAWA', 'TWA BB', 'TWA SB', 'ΔTWA', 'TWD BB', 'TWD SB', 'ΔTWD'], rr, 'num'))); }
 }

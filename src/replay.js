@@ -107,13 +107,13 @@ const Replay=(()=>{
       const title=block?.race?'R'+block.race+' · rak '+block.leg:active?'Selectie':'Hele sessie';
       const visible=(start!==D.i0||end!==D.i1)&&(start!==lo||end!==hi);
       const zoom=visible?button('Gebruik beeld',()=>choose(start,end,A.cur),{title:'Gebruik het zichtbare tijdvak voor de statistieken'}):null;
-      summary.replaceChildren(
+      summary.replaceChildren(...[
         h('div',{class:'replay-range'},h('strong',{},title),h('span',{},time(lo,hi)),button('Reset',clear,{disabled:!active&&!s.viewport&&!s.replayRace})),
         visible?h('div',{class:'visible-interval'},'In beeld '+time(start,end),zoom):null,
         h('div',{class:'replay-values'},['BSP','VMG','TWS','absTWA'].map(k=>h('div',{title:v.counts[k]+' geldige seconden'},
           h('span',{},'Ø '+labels[k]+' · '+unit(k)),h('b',{},display(v.values[k],k))))),
         h('div',{class:'replay-actions'},h('span',{},dur(v.counts.BSP||0)+' geldig · BSP'),
-          ...['A','B'].map(k=>button('Bewaar '+k,()=>save(k),{class:s.selections[k]?'slot-filled':'',title:s.selections[k]?'Vervang '+k+' · '+tstr(s.selections[k].start)+' – '+tstr(s.selections[k].end):'Bewaar dit tijdvak als '+k}))));
+          ...['A','B'].map(k=>button('Bewaar '+k,()=>save(k),{class:s.selections[k]?'slot-filled':'',title:s.selections[k]?'Vervang '+k+' · '+tstr(s.selections[k].start)+' – '+tstr(s.selections[k].end):'Bewaar dit tijdvak als '+k})))].filter(Boolean));
       comparison?.destroy();comparison=null;list.replaceChildren();
       if(panel==='A/B')compare();
       else if(panel==='Rakken')legs(lo,hi);

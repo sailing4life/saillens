@@ -72,6 +72,8 @@ Functions: `abs`, `sqrt`, `min`, `max`, `clamp`, `sinD`, `cosD`, `tanD`, `atan2D
 - Without an independent polar or logged targets, absolute data remains available but target percentages are unavailable. Learned polars are opt-in engine functionality and are not independent evidence of performance.
 - Instrument-calibration changes during a session are flagged explicitly and block applying one whole-session correction. Split/select a constant-configuration session and record the baseline. Inspect BSP residuals by speed, heel and tack, compare an extra speedo on common windows, and export the candidate additive heel corrections as CSV. Entering corrections in the instruments is a separate step.
 - Calibration estimates depend on suitable references, current assumptions, heading/leeway conventions and sufficiently varied conditions. A calibration score is a diagnostic heuristic. A/B and model associations do not prove causality.
+- A season opens from the RaceReplay phase table (`.xlsx`, `.csv` or tab-separated text, with the columns Tack, StartTime, Duration, TWS, TWA and BSP), from the Access `T_Phase` export, or from a SailLens season file. Averages over both tacks (`PortStbd`) and exact duplicates are left out.
+- When the event file holds RaceReplay's own list of tacks and gybes, their averaging windows and rejections are used. Without it, the loss runs from 20 s before to 46 s after the turn, and a manoeuvre is not counted when the course before and after does not match. Rejected manoeuvres stay visible with the reason.
 - Legacy season import validates conflicts and never silently replaces a different record. Original season summaries alone do not reconstruct raw logs. Whole projects do.
 
 ## Build and test

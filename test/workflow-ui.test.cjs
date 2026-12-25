@@ -179,7 +179,7 @@ test('a new session analyses steady sailing only, and regenerating keeps a clear
 test('the day report fills itself, keeps notes on refresh and leaves filters, theme and own items alone',async()=>{
  const a=await app();try{
   await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');
-  a.run("show('dist')");await a.click('Voeg toe aan report');
+  a.run("show('dist')");await a.click('Voeg toe aan rapport');
   a.run("WF.session.analysisFilter={tack:'Port'};show('analysis')");await a.click('Dagrapport maken');
   assert.equal(a.$('#day-scope').value,'race');a.$('#day-report-make').click();await pause(120);
   assert.equal(a.run('A.tab'),'report');
@@ -264,7 +264,7 @@ test('explicit phases, pair review, immutable reports and new saved versions',as
   a.run("show('pairreview')");assert.ok(a.$('#pair-before-start'));assert.ok(a.run('Object.keys(WF.session.manoeuvrePairs).length')>0);
   a.run("show('cal')");a.fill('#draft-bspK','1.02');await a.click('Voorstel toepassen');assert.equal(a.run('JSON.stringify(WF.session.phaseBuild.ranges)'),ranges);
   await a.run('STUDIO.publish()');assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.analysisVersions.length'),1);
-  a.run("show('dist')");await a.click('Voeg toe aan report');const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
+  a.run("show('dist')");await a.click('Voeg toe aan rapport');const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
   a.run("show('report')");a.fill('[aria-label="Toelichting 1"]','Snelheid verder onderzoeken');a.fill('[aria-label="Reporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
   a.run("show('cal')");a.fill('#draft-bspK','1.04');await a.click('Voorstel toepassen');assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('JSON.stringify(WF.session.reportItems[0].blocks)'),JSON.stringify(JSON.parse(frozen).blocks));
@@ -298,7 +298,7 @@ test('pending calibration cannot be silently published and a failed save does no
 });
 test('report refresh restores analysis context, handles legacy settings and supports undo',async()=>{
  const a=await app();try{
-  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('dist')");await a.click('Voeg toe aan report');
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('dist')");await a.click('Voeg toe aan rapport');
   a.run("window.item=WF.session.reportItems[0];delete item.settings.view;delete item.settings.cur;WF.session.analysisFilter={race:'2'};WF.session.slowThreshold=90;WF.session.distVariable='TWA';window.oldBlocks=JSON.stringify(item.blocks);STUDIO.refreshReport(item)");
   assert.equal(a.run('WF.session.analysisFilter.race'),'2');assert.equal(a.run('WF.session.distVariable'),'TWA');assert.equal(a.run('WF.session.slowThreshold'),90);assert.ok(a.run('A.view.z')>0);assert.ok(Number.isFinite(a.run('A.cur')));
   assert.equal(a.run('item.history.length'),1);await a.click('Vorige reportversie herstellen');assert.equal(a.run('JSON.stringify(item.blocks)'),a.run('oldBlocks'));assert.equal(a.run('item.history.length'),0);
@@ -709,7 +709,7 @@ test('replay opens before phase generation, compares legs and carries selection 
   assert.notEqual(r3,r1);
   await a.click('Grafieken');a.fill('#replay-channel-3','Heel');await a.click('Toepassen');
   assert.equal(a.run('WF.session.replayChannels.join()'),'BSP,TWS,Heel');
-  await a.click('Analyse');await a.click('Fases maken en analyse openen');
+  await a.click('Analyse');
   for(let n=0;n<100&&a.run('A.tab')!=='analysis';n++)await pause(10);
   assert.equal(a.run('A.tab'),'analysis');
   assert.equal(a.run('JSON.stringify(WF.session.selections.analysis)'),r3);
@@ -847,10 +847,8 @@ test('jump to a specialist view via search, keep preparation checks and reset fi
   a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown',{key:'k',metaKey:true,bubbles:true}));
   a.fill('.view-search input','VMG');
   a.$('.view-results button').click();
-  assert.ok(a.$('dialog[aria-label="Uitgebreide analyse"]'));
-  await a.click('Fases maken en analyse openen');
   for(let n=0;n<100&&a.run('A.tab')!=='perf';n++)await pause(10);
-  assert.equal(a.run('A.tab'),'perf');
+  assert.equal(a.run('A.tab'),'perf');assert.equal(a.$('dialog[open]'),null);assert.match(a.$('#banner').textContent,/fases van 30 s gemaakt/);
   assert.equal(a.$('#wf-flow [aria-current]').dataset.tab,'analysis');
   assert.equal(a.$('#analysis-tools [aria-current]').dataset.tab,'perf');
   a.fill('#analysis-tack','Port');

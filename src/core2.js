@@ -3,7 +3,7 @@
 (() => {
 const { D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, MODES } = SL;
 const mixedBoats = ps => new Set(ps.map(p => p.boat || 'Boat')).size > 1;
-const boatError = () => ({ err: 'Select sessions from one boat before deriving calibration.' });
+const boatError = () => ({ err: 'Kies sessies van één boot voor kalibratie.' });
 
 /* dense linear solve (Gaussian elimination, partial pivoting); returns null if singular */
 function solve(A, b) {
@@ -19,14 +19,14 @@ function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) /
 function calBsp(D, phases) {
   if (mixedBoats(phases || D.phases)) return boatError();
   const ps = (phases || D.phases).filter(p => fin(p.v.SOG) && fin(p.v.COG) && fin(p.v.HDG) && p.v.BSP > 2);
-  if (ps.length < 12) return { err: 'Needs at least 12 phases with BSP, HDG, SOG and COG.' };
+  if (ps.length < 12) return { err: 'Minstens 12 fases met BSP, HDG, SOG en COG nodig.' };
   const useCse = ps.every(p => fin(p.v.Course)), mv = D.magVar || 0;
   const rows = ps.map(p => { const th = ((useCse ? p.v.Course : p.v.HDG) + (p.magVar ?? mv)) * D2R, cg = p.v.COG * D2R, b = p.v.BSP; return { p, w: Math.floor(p.t / 9e5) + (p.sessionId || p.day ? '|' + (p.sessionId || p.day) : ''), W: [b * Math.sin(th), b * Math.cos(th)], Wp: [b * Math.cos(th), -b * Math.sin(th)], S: [p.v.SOG * Math.sin(cg), p.v.SOG * Math.cos(cg)], th }; });
   const wins = new Map(); for (const r of rows) { if (!wins.has(r.w)) wins.set(r.w, []); wins.get(r.w).push(r); }
   const good = [...wins.values()].filter(g => { if (g.length < 4) return false; let sx = 0, sy = 0; for (const r of g) { sx += Math.sin(r.th); sy += Math.cos(r.th); } return Math.hypot(sx, sy) / g.length < 0.92; }); // needs a spread of headings
-  if (good.length < 2) return { err: 'Needs at least two 15-minute windows that contain both tacks (or a clear change of heading).' };
+  if (good.length < 2) return { err: 'Minstens twee kwartieren met beide boegen of een duidelijke koerswijziging nodig.' };
   const fit = gs => { let a11 = 0, a12 = 0, a22 = 0, b1 = 0, b2 = 0; for (const g of gs) { const m = k => [mean(g.map(r => r[k][0])), mean(g.map(r => r[k][1]))], mW = m('W'), mP = m('Wp'), mS = m('S'); for (const r of g) { const w = [r.W[0] - mW[0], r.W[1] - mW[1]], q = [r.Wp[0] - mP[0], r.Wp[1] - mP[1]], s = [r.S[0] - mS[0], r.S[1] - mS[1]]; a11 += w[0] * w[0] + w[1] * w[1]; a12 += w[0] * q[0] + w[1] * q[1]; a22 += q[0] * q[0] + q[1] * q[1]; b1 += w[0] * s[0] + w[1] * s[1]; b2 += q[0] * s[0] + q[1] * s[1]; } } const x = solve([[a11, a12], [a12, a22]], [b1, b2]); return x ? { k: x[0], delta: x[1] / x[0] * R2D } : null; };
-  const f = fit(good); if (!f) return { err: 'Could not solve: headings too similar.' };
+  const f = fit(good); if (!f) return { err: 'Niet op te lossen: de koersen lijken te veel op elkaar.' };
   const rnd = rng(11), bk = [], bd = []; for (let it = 0; it < 200; it++) { const gs = good.map(() => good[Math.floor(rnd() * good.length)]), x = fit(gs); if (x) { bk.push(x.k); bd.push(x.delta); } }
   const cur = [], ratio = [];
   for (const g of good) { const dl = f.delta * D2R, rot = r => [f.k * (r.W[0] + dl * r.Wp[0]), f.k * (r.W[1] + dl * r.Wp[1])]; const cx = mean(g.map(r => r.S[0] - rot(r)[0])), cy = mean(g.map(r => r.S[1] - rot(r)[1])); cur.push({ t: g[0].p.t, n: g.length, rate: Math.hypot(cx, cy), dir: w360(Math.atan2(cx, cy) * R2D) }); for (const r of g) { const u = [Math.sin(r.th + dl), Math.cos(r.th + dl)], al = (r.S[0] - cx) * u[0] + (r.S[1] - cy) * u[1]; ratio.push({ p: r.p, r: al / r.p.v.BSP }); } }
@@ -54,9 +54,9 @@ function calCurrent(phases, mv, pairAllowed, explicitPairs) {
     const avg = g => { const v = g.map(vec), m = k => [mean(v.map(x => x[k][0])), mean(v.map(x => x[k][1]))]; return { S: m('S'), W: m('W'), Q: m('Q'), L: [mean(v.map(x => x.le * x.Q[0])), mean(v.map(x => x.le * x.Q[1]))] }; };
     pairs.push({ p: a, q: b, type: fam(a) === 0 ? 'Tack' : 'Gybe', tws: mean(bef.concat(aft).map(x => x.v.TWS)), A: avg(bef), B: avg(aft), n: bef.length + aft.length }); }
   if(explicitPairs)for(const x of explicitPairs){const a=x.before,b=x.after;if(![a,b].every(p=>fin(p.v.SOG)&&fin(p.v.COG)&&fin(p.v.HDG)&&p.v.BSP>2))continue;const avg=p=>{const v=vec(p);return {...v,L:v.Q.map(q=>q*v.le)};};pairs.push({p:a,q:b,type:x.pair.type,tws:mean([a.v.TWS,b.v.TWS]),A:avg(a),B:avg(b),n:2});}
-  if (pairs.length < 3) return { err: 'Needs at least 3 tacks or gybes with steady phases on both sides, and BSP, HDG, SOG and COG.' };
+  if (pairs.length < 3) return { err: 'Minstens 3 tacks of gijpen met stabiele fases aan beide kanten nodig, plus BSP, HDG, SOG en COG.' };
   const fit = P => { const d = hasLee ? 3 : 2, M = Array.from({ length: d }, () => new Array(d).fill(0)), r = new Array(d).fill(0); for (const x of P) for (let j = 0; j < 2; j++) { const f = [x.B.W[j] - x.A.W[j], x.B.Q[j] - x.A.Q[j], x.B.L[j] - x.A.L[j]].slice(0, d), y = x.B.S[j] - x.A.S[j]; for (let a = 0; a < d; a++) { r[a] += f[a] * y; for (let b = 0; b < d; b++) M[a][b] += f[a] * f[b]; } } for (let a = 0; a < d; a++) M[a][a] += 1e-4; if (hasLee) { M[2][2] += 0.05; r[2] += 0.05; } const s = solve(M, r); return s ? { k: s[0], delta: s[1] / s[0] * R2D, lam: hasLee ? s[2] / s[0] : 1 } : null; };
-  const f = fit(pairs); if (!f) return { err: 'Could not solve the tack pairs.' };
+  const f = fit(pairs); if (!f) return { err: 'De manoeuvreparen geven geen oplossing.' };
   const rnd = rng(5), bk = [], bd = [], bl = []; for (let it = 0; it < 200; it++) { const x = fit(pairs.map(() => pairs[Math.floor(rnd() * pairs.length)])); if (x) { bk.push(x.k); bd.push(x.delta); bl.push(x.lam); } }
   const cur = (g, k, de, la) => [0, 1].map(j => g.S[j] - k * (g.W[j] + de * D2R * g.Q[j] + la * g.L[j])), pol = c => ({ rate: Math.hypot(c[0], c[1]), dir: w360(Math.atan2(c[0], c[1]) * R2D) });
   const rows = pairs.map(x => { const a0 = cur(x.A, 1, 0, 1), b0 = cur(x.B, 1, 0, 1), a1 = cur(x.A, f.k, f.delta, f.lam), b1 = cur(x.B, f.k, f.delta, f.lam); return { p: x.p, q: x.q, type: x.type, tws: x.tws, n: x.n, bef: pol(a0), aft: pol(b0), d0: [b0[0] - a0[0], b0[1] - a0[1]], d1: [b1[0] - a1[0], b1[1] - a1[1]], mis0: Math.hypot(b0[0] - a0[0], b0[1] - a0[1]), mis1: Math.hypot(b1[0] - a1[0], b1[1] - a1[1]) }; });
@@ -105,7 +105,7 @@ function calWindDay(ps) {
 function calWind(phases) {
   if (mixedBoats(phases)) return boatError();
   const days = new Map(); for (const p of phases) { const k = p.sessionId || p.day || 'day'; if (!days.has(k)) days.set(k, []); days.get(k).push(p); }
-  const fits = [...days.values()].map(calWindDay).filter(Boolean); if (!fits.length) return { err: 'Needs upwind or downwind phases on both tacks (at least 3 per tack in a wind band).' };
+  const fits = [...days.values()].map(calWindDay).filter(Boolean); if (!fits.length) return { err: 'Fases op beide boegen nodig: minstens 3 per boeg in dezelfde windband.' };
   const pool = xs => { xs = xs.filter(x => x && fin(x.v) && x.se > 0); if (!xs.length) return null; const w = xs.map(x => 1 / (x.se * x.se + 0.04)), sw = w.reduce((a, b) => a + b, 0); return { v: xs.reduce((s, x, i) => s + w[i] * x.v, 0) / sw, se: Math.sqrt(1 / sw), k: xs.length }; };
   const bins = []; for (const m of ['Upwind', 'Downwind']) BANDS.forEach((b, bi) => { const xs = fits.map(f => f.bins.find(q => q.mode === m && q.bi === bi)).filter(Boolean); if (!xs.length) return; const pv = pool(xs.map(x => ({ v: x.e, se: x.se }))); if (pv) bins.push({ mode: m, band: b[2], n: xs.reduce((s, x) => s + x.n, 0), days: xs.length, e: pv.v, se: pv.se, tws: mean(xs.map(x => x.tws)) }); });
   const d = pool(fits.map(f => f.twsDn && { v: f.twsDn.pct, se: f.twsDn.se })), a = pool(fits.map(f => f.twsTack && { v: f.twsTack.pct, se: f.twsTack.se }));
@@ -115,11 +115,11 @@ function calWind(phases) {
 function calAwa(phases) {
   if (mixedBoats(phases)) return boatError();
   const ps = phases.filter(p => p.mode === 'Upwind' && fin(p.v.AWA) && fin(p.v.AWS) && fin(p.v.BSP)); const nP = ps.filter(p => p.tack === 'Port').length, nS = ps.length - nP;
-  if (nP < 5 || nS < 5) return { err: 'Needs at least 5 upwind phases on each tack with AWA and AWS.' };
+  if (nP < 5 || nS < 5) return { err: 'Minstens 5 aandewindse fases per boeg met AWA en AWS nodig.' };
   const f = [p => 1, p => p.tack === 'Stbd' ? 1 : -1, p => p.v.AWS - 14, p => p.v.BSP - 7, p => (p.v['Heel_norm'] != null && fin(p.v['Heel_norm']) ? Math.abs(p.v['Heel_norm']) : 15) - 15], k = f.length;
   const A = Array.from({ length: k }, () => new Array(k).fill(0)), b = new Array(k).fill(0), y = ps.map(p => Math.abs(p.v.AWA));
   ps.forEach((p, i) => { const x = f.map(g => g(p)); for (let a = 0; a < k; a++) { b[a] += x[a] * y[i]; for (let c = 0; c < k; c++) A[a][c] += x[a] * x[c]; } }); for (let a = 0; a < k; a++) A[a][a] += 1e-6;
-  const be = solve(A, b); if (!be) return { err: 'Could not solve.' };
+  const be = solve(A, b); if (!be) return { err: 'Geen oplossing gevonden.' };
   const res = ps.map((p, i) => y[i] - f.reduce((s, g, j) => s + g(p) * be[j], 0)), s2 = res.reduce((s, r) => s + r * r, 0) / Math.max(1, ps.length - k), e = new Array(k).fill(0); e[1] = 1; const inv = solve(A, e);
   const raw = (mean(ps.filter(p => p.tack === 'Stbd').map(p => Math.abs(p.v.AWA))) - mean(ps.filter(p => p.tack === 'Port').map(p => Math.abs(p.v.AWA)))) / 2;
   // cross-check from TWS asymmetry: how much TWS changes per degree of AWA at the typical upwind point
