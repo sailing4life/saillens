@@ -66,3 +66,37 @@ test('an offset mark stays inside the leg its top mark started',()=>{
   const D=SL.analyse(raw,{polar:SL.demo().polar,events:{events:[at(0,'RaceStartGun','1'),at(300,'RaceMark','1'),at(350,'RaceMark','1dog'),at(600,'RaceMark','2'),at(850,'RaceFinish','1')]},cfg:{evOff:0,logOff:0}});
   assert.deepEqual([100,320,400,700].map(i=>D.L.leg[i]),[1,2,2,3]);
 });
+
+test('Expedition logs that change time notation or channels after a restart are read whole',()=>{
+  const day=46000.5,ft=t=>String(BigInt(Math.round(t)+11644473600000)*10000n),t0=Date.UTC(2025,11,9,12);
+  assert.equal((day-25569)*864e5,t0);
+  const row=(stamp,id,v)=>`0,${stamp},1,7.5,${id},${v}`;
+  const text=['!Boat,Utc,BSP,HDG','!boat,0,1,13',...Array.from({length:20},(_,i)=>row(ft(t0-60000+i*1000),13,150)),
+    '!Boat,Utc,BSP,TWS','!boat,0,1,5',...Array.from({length:20},(_,i)=>row((day+i/86400).toFixed(9),5,12))].join('\n');
+  const raw=SL.parseLog(text);
+  assert.equal(raw.t0,t0-60000);assert.equal(raw.n,80);assert.equal(raw.timeBasis,'utc');
+  assert.equal(raw.ch.HDG[5],150);assert.equal(raw.ch.TWS[65],12);
+});
+
+test('times in scientific notation are read, and refused once Excel has rounded them',()=>{
+  const csv=f=>['Utc,BSP',...Array.from({length:30},(_,i)=>f(1343015323091220+i*100000)+',7')].join('\n');
+  const good=SL.parseLog(csv(v=>`${(v/1e15).toFixed(14)}E+17`));
+  assert.equal(good.n,30);assert.equal(new Date(good.t0).toISOString().slice(0,10),'2026-08-02');
+  assert.throws(()=>SL.parseLog(csv(()=>'1.34302E+17')),/Excel/);
+  assert.throws(()=>SL.parseLog('!boat,0,1,2\n0,1.34305E+17,1,7'),/kanaalnamen/);
+});
+
+test('rows of other boats in an Expedition log do not enter the own track',()=>{
+  const rows=Array.from({length:10},(_,i)=>{const t=(46000.5+i/86400).toFixed(9);return `0,${t},1,7.5,48,39.4864,49,2.6912\n7,${t},48,39.5012,49,2.7070,51,5.1`;});
+  const raw=SL.parseLog(['!Boat,Utc,BSP,Lat,Lon,SOG','!boat,0,1,48,49,51',...rows].join('\n'));
+  assert.equal(+raw.ch.Lat[4].toFixed(4),39.4864);assert.equal(raw.ch.SOG,undefined);
+});
+
+test('long log text is stored outside the session value and comes back unchanged',async()=>{
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/storage.js'),'utf8'),ctx);
+  const text='0,46000.5,1,7.5\n'.repeat(3e5),session={id:'a',raw:{ch:{BSP:new Float64Array(3)}},sources:[{kind:'log',text},{kind:'ev',text:'short'}]};
+  const packed=SL.packText(session);
+  assert.equal(session.sources[0].text,text);assert.equal(packed.raw,session.raw);assert.equal(packed.sources[1],session.sources[1]);
+  assert.notEqual(typeof packed.sources[0].text,'string');
+  const back=await SL.unpackText(packed);assert.equal(back.sources[0].text,text);assert.equal(back.sources[1].text,'short');
+});
