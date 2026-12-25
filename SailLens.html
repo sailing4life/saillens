@@ -3561,6 +3561,55 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
 })();
 
 'use strict';
+/* Load a whole season in one go: choose a folder, get one session per sailing day. */
+(() => {
+  const MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const nextDay = d => new Date(Date.parse(d + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+  /* Expedition writes log-2026May11.csv. RaceReplay adds .proc; other endings are extracts or tests. */
+  function logName(name) {
+    const m = /^log-?(\d{4})([a-z]{3})(\d{2})(.*)\.(csv|log)$/i.exec(name), month = m && MONTHS.indexOf(m[2].toLowerCase());
+    if (!m || month < 0) return null;
+    const rest = m[4].toLowerCase();
+    return {day: m[1] + '-' + String(month + 1).padStart(2, '0') + '-' + m[3], rank: rest === '' ? 0 : rest === '.proc' ? 1 : /normed|changed|postcal/.test(rest) ? 2 : 3};
+  }
+  /* logs: {name,size}; events: {name,size,day,days:{day:count},turns}. One session per day; a race through the night becomes one session. */
+  function planLogDays(logs, events) {
+    const byDay = new Map(), skipped = [];
+    for (const file of logs) {
+      const n = logName(file.name);
+      if (n) (byDay.get(n.day) || byDay.set(n.day, []).get(n.day)).push({file, rank: n.rank}); else skipped.push(file);
+    }
+    // The fullest event file of a day wins from copies and first drafts.
+    const best = new Map();
+    for (const e of events) if (e.day && (!best.has(e.day) || e.turns + e.count > best.get(e.day).turns + best.get(e.day).count)) best.set(e.day, e);
+    const days = [...byDay.keys()].sort(), used = new Set(), plan = [];
+    for (const day of days) {
+      if (used.has(day)) continue;
+      const choices = list => list.sort((a, b) => a.rank - b.rank || b.file.size - a.file.size).map(x => x.file);
+      const row = {day, logs: [choices(byDay.get(day))], events: best.get(day) || null, until: day};
+      const next = nextDay(day);
+      if (row.events && row.events.days[next] >= 3 && byDay.has(next) && !best.has(next)) { row.logs.push(choices(byDay.get(next))); row.until = next; used.add(next); }
+      plan.push(row);
+    }
+    return {days: plan, skipped, eventsWithoutLog: [...best.keys()].filter(d => !byDay.has(d)).sort()};
+  }
+  async function readFolder(files) {
+    const logs = [], events = [];
+    for (const f of files) {
+      if (/\.(csv|log)$/i.test(f.name) && f.size > 1000) { if (/^log/i.test(f.name)) logs.push(f); }
+      else if (/\.xml$/i.test(f.name) && f.size < 8e6) {
+        const text = await f.text(); if (!/<daysail|<events[\s>]/.test(text.slice(0, 20000))) continue;
+        let ev; try { ev = SL.parseEvents(text); ev.xml = text; } catch { continue; }
+        const days = {}; for (const e of ev.events) { const d = new Date(e.tl).toISOString().slice(0, 10); days[d] = (days[d] || 0) + 1; }
+        events.push({file: f, name: f.name, size: f.size, days, day: /^\d{4}-\d\d-\d\d$/.test(ev.meta.date) ? ev.meta.date : Object.keys(days).sort()[0], count: ev.events.length, turns: SL.fileTurns(ev).length, boat: ev.meta.boat});
+      }
+    }
+    return {...planLogDays(logs, events), boat: events.find(e => e.boat)?.boat || ''};
+  }
+  Object.assign(SL, {planLogDays, readFolder, logName});
+})();
+
+'use strict';
 (() => {
   const {fin, D2R, R2D, w180, w360} = SL;
   const minimumTrackSpeed = .5; // kn, below this a direction is poorly determined
@@ -6295,8 +6344,37 @@ const WF = (() => {
         staged.profile.sails=SL.copy(b.sails);
       }
       adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log')?'replay':D && items.some(x=>x.kind==='ev')?'events':'setup');
-      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
-    } catch (e) { banner(e.message, true); }
+      const message = (`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
+      banner(message);
+      return '';
+    } catch (e) { banner(e.message, true); return e.message; }
+  }
+  function knownDays(boatId, name) {
+    const day = t => new Date(t).toISOString().slice(0, 10), key = name.trim().toLowerCase();
+    return new Set([...library.sessions.filter(s => s.boatId === boatId && !s.demo && s.start != null).flatMap(s => [day(s.start), day(s.start + s.duration * 1000)]),
+      ...shared.entries().filter(e => e.start != null && e.boat.trim().toLowerCase() === key).flatMap(e => [day(e.start), day(e.start + e.duration * 1000)])]);
+  }
+  // Load one day of a folder. Each entry of logs lists the same recording, best version first.
+  async function importDay(name, logs, events) {
+    let b = library.boats.find(x => !x.example && x.name.trim().toLowerCase() === name.toLowerCase());
+    if (!b) { b = SL.newBoat(name); library.boats.push(b); touch(); }
+    if (!session || session.boatId !== b.id || session.raw || session.sources.length || session.demo) await create(b.id);
+    const id = session.id;
+    let error = '';
+    for (const versions of logs) {
+      for (const file of versions) { error = await importFiles([file], 'log'); if (!error) break; }
+      if (error) break;
+    }
+    if (!error && events) error = await importFiles([events], 'ev');
+    if (error) { // Leave no half-filled day behind.
+      if (dirty) await persist();
+      const next = SL.copy(library); next.sessions = next.sessions.filter(s => s.id !== id); next.lastSession = null;
+      session = null; A.raw = null; A.D = null; A.events = null; dirty = false; clearTimeout(timer);
+      await write([['workspace', next], ['session:' + id, null]]); library = next;
+      return error;
+    }
+    if (dirty) await persist();
+    return '';
   }
   async function exportProject() {
     const sessions = [];
@@ -7141,7 +7219,7 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     show('home'); loading = false; status(); await cloud.init(); await shared.init();
   }
-  return { usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { importDay, knownDays, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();
 
 'use strict';
@@ -9508,6 +9586,64 @@ const Workbench=(()=>{
     return section;
   }
   return {polarSource,polarDialog,extent,openInterval,legVMG,legOverview};
+})();
+
+'use strict';
+const FolderImport = (() => {
+  let busy = false;
+  const mb = n => (n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace('.', ',') + ' MB';
+  const dayLabel = d => new Date(d + 'T00:00:00Z').toLocaleDateString('nl-NL', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'long', year: 'numeric'});
+  function pick() {
+    const input = h('input', {type: 'file', webkitdirectory: '', multiple: '', hidden: ''});
+    input.onchange = () => { input.remove(); if (input.files.length) review([...input.files]).catch(e => banner(e.message, true)); };
+    document.body.append(input); input.click();
+  }
+  async function review(files) {
+    if (busy) return; busy = true;
+    const status = h('p', {role: 'status'}, 'Bestanden bekijken…'), body = h('div', {class: 'folder-days'});
+    const start = h('button', {type: 'button', class: 'primary', disabled: ''}, 'Dagen laden'), close = h('button', {type: 'button'}, 'Sluiten');
+    const boatName = h('input', {id: 'folder-boat', 'aria-label': 'Boot', list: 'folder-boats'});
+    const dlg = h('dialog', {class: 'desk-dialog folder-dialog', 'aria-label': 'Map laden'}, h('div', {class: 'bar'}, h('h3', {}, 'Map laden'), close),
+      status, h('div', {class: 'form'}, field('Boot', boatName), h('datalist', {id: 'folder-boats'}, WF.library.boats.map(b => h('option', {value: b.name})))), body, h('div', {class: 'bar'}, start));
+    let running = false, stop = false;
+    const finish = () => { if (running) { stop = true; status.textContent = 'Stopt na deze dag…'; return; } dlg.remove(); busy = false; show(A.tab); };
+    close.onclick = finish; dlg.addEventListener('cancel', e => { e.preventDefault(); finish(); });
+    document.body.append(dlg); if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    let plan;
+    try { plan = await SL.readFolder(files); }
+    catch (e) { status.textContent = 'De map kan niet worden gelezen. ' + e.message; return; }
+    const own = WF.library.boats.filter(b => !b.example);
+    boatName.value = own.find(b => b.name.trim().toLowerCase() === plan.boat.trim().toLowerCase())?.name || (own.length === 1 && !plan.boat ? own[0].name : plan.boat);
+    if (!plan.days.length) { status.textContent = 'Geen logs gevonden met een naam als log-2026May11.csv. Losse logs laad je bij een sessie.'; return; }
+    const rows = plan.days.map(d => ({...d, box: h('input', {type: 'checkbox', 'aria-label': dayLabel(d.day)}), note: h('span')}));
+    const known = () => { const boat = own.find(b => b.name.trim().toLowerCase() === boatName.value.trim().toLowerCase()); return WF.knownDays(boat?.id, boatName.value); };
+    function mark() {
+      const days = known();
+      for (const r of rows) if (!r.done) { const has = days.has(r.day) || days.has(r.until); r.box.checked = !has; r.note.textContent = has ? 'Staat er al' : r.events ? '' : 'Zonder events'; }
+      count();
+    }
+    const count = () => { const n = rows.filter(r => r.box.checked && !r.done).length; start.disabled = running || !n; start.textContent = n === 1 ? '1 dag laden' : n + ' dagen laden'; };
+    body.append(table(['', 'Dag', 'Log', 'Events', ''], rows.map(r => { r.box.onchange = count; return [r.box, dayLabel(r.day) + (r.until !== r.day ? ' (door de nacht)' : ''),
+      r.logs.map(l => l[0].name + ' · ' + mb(l[0].size)).join(' + '), r.events?.name || '–', r.note]; })));
+    if (plan.skipped.length) body.append(h('details', {}, h('summary', {}, plan.skipped.length + ' logs zonder datum in de naam, niet gebruikt'), h('p', {class: 'muted'}, plan.skipped.map(f => f.name).join(' · '))));
+    if (plan.eventsWithoutLog.length) body.append(h('p', {class: 'muted'}, 'Events zonder log: ' + plan.eventsWithoutLog.join(' · ')));
+    status.textContent = plan.days.length + ' vaardagen gevonden. Elke dag wordt een sessie.';
+    boatName.oninput = mark; mark();
+    start.onclick = async () => {
+      if (!boatName.value.trim()) { status.textContent = 'Vul de naam van de boot in.'; boatName.focus(); return; }
+      running = true; stop = false; boatName.disabled = true; count(); close.textContent = 'Stoppen';
+      const todo = rows.filter(r => r.box.checked && !r.done); let ok = 0, failed = 0;
+      for (const r of todo) {
+        if (stop) break;
+        status.textContent = `Dag ${ok + failed + 1} van ${todo.length}: ${dayLabel(r.day)}`; r.note.textContent = 'Bezig…';
+        const error = await WF.importDay(boatName.value.trim(), r.logs, r.events?.file).catch(e => e.message);
+        if (error) { failed++; r.note.textContent = 'Niet geladen: ' + error; } else { ok++; r.done = true; r.box.checked = false; r.box.disabled = true; r.note.textContent = 'Geladen'; }
+      }
+      running = false; boatName.disabled = false; close.textContent = 'Sluiten'; count();
+      status.textContent = `${ok} ${ok === 1 ? 'dag' : 'dagen'} geladen` + (failed ? `, ${failed} niet gelukt` : '') + '.' + (WF.onlineBoat(boatName.value) ? ' Ze worden nu op de site gezet; houd dit venster open.' : '');
+    };
+  }
+  return {pick, review};
 })();
 
 </script>

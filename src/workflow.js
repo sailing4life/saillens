@@ -349,8 +349,37 @@ const WF = (() => {
         staged.profile.sails=SL.copy(b.sails);
       }
       adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log')?'replay':D && items.some(x=>x.kind==='ev')?'events':'setup');
-      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
-    } catch (e) { banner(e.message, true); }
+      const message = (`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
+      banner(message);
+      return '';
+    } catch (e) { banner(e.message, true); return e.message; }
+  }
+  function knownDays(boatId, name) {
+    const day = t => new Date(t).toISOString().slice(0, 10), key = name.trim().toLowerCase();
+    return new Set([...library.sessions.filter(s => s.boatId === boatId && !s.demo && s.start != null).flatMap(s => [day(s.start), day(s.start + s.duration * 1000)]),
+      ...shared.entries().filter(e => e.start != null && e.boat.trim().toLowerCase() === key).flatMap(e => [day(e.start), day(e.start + e.duration * 1000)])]);
+  }
+  // Load one day of a folder. Each entry of logs lists the same recording, best version first.
+  async function importDay(name, logs, events) {
+    let b = library.boats.find(x => !x.example && x.name.trim().toLowerCase() === name.toLowerCase());
+    if (!b) { b = SL.newBoat(name); library.boats.push(b); touch(); }
+    if (!session || session.boatId !== b.id || session.raw || session.sources.length || session.demo) await create(b.id);
+    const id = session.id;
+    let error = '';
+    for (const versions of logs) {
+      for (const file of versions) { error = await importFiles([file], 'log'); if (!error) break; }
+      if (error) break;
+    }
+    if (!error && events) error = await importFiles([events], 'ev');
+    if (error) { // Leave no half-filled day behind.
+      if (dirty) await persist();
+      const next = SL.copy(library); next.sessions = next.sessions.filter(s => s.id !== id); next.lastSession = null;
+      session = null; A.raw = null; A.D = null; A.events = null; dirty = false; clearTimeout(timer);
+      await write([['workspace', next], ['session:' + id, null]]); library = next;
+      return error;
+    }
+    if (dirty) await persist();
+    return '';
   }
   async function exportProject() {
     const sessions = [];
@@ -1195,5 +1224,5 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     show('home'); loading = false; status(); await cloud.init(); await shared.init();
   }
-  return { usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { importDay, knownDays, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();
