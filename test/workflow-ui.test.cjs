@@ -185,9 +185,9 @@ test('the day report fills itself, keeps notes on refresh and leaves filters, th
   assert.equal(a.run('A.tab'),'report');
   const items=()=>JSON.parse(a.run('JSON.stringify(WF.session.reportItems.map(i=>({id:i.id,day:i.day,note:i.note,title:i.title,types:i.blocks.map(b=>b.type)})))'));
   const first=items(),keys=first.map(i=>i.day);
-  for(const k of ['day','bins','dist-upwind','dist-downwind','track-target','legs','targets-upwind','xy-upwind','best-downwind','cal'])assert.ok(keys.includes(k),k);
+  for(const k of ['day','bins','dist-upwind','dist-downwind','race-1','legs','targets-upwind','trim-downwind','cal-bsp','cal-twd'])assert.ok(keys.includes(k),k);
   assert.equal(first.at(-1).day,undefined,'own items follow the day report');
-  assert.ok(first.every(i=>i.types.length));
+  assert.ok(first.every(i=>i.types.length||i.day==='notes'));
   const bins=JSON.parse(a.run("JSON.stringify(WF.session.reportItems.find(i=>i.day==='bins').blocks.filter(b=>b.type==='table')[0])"));
   const counted=bins.rows.slice(1).flatMap(r=>r.slice(1)).reduce((n,v)=>n+Number(v||0),0);
   assert.equal(counted,a.run("A.D.phases.filter(p=>WF.phaseMatches(p)&&p.race).length"),'both tacks, races only, quality filter applied');
@@ -200,6 +200,24 @@ test('the day report fills itself, keeps notes on refresh and leaves filters, th
   a.run("STUDIO.refreshReport(WF.session.reportItems.find(i=>i.day==='bins'))");assert.equal(items().length,first.length);
   a.run('SL.validateSession(WF.snapshot())');
   assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('the report is ready on first opening, drafts wait for a check and checked text survives a renewal',async()=>{
+ const a=await app();try{
+  await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('report')");await pause(300);
+  const item=k=>JSON.parse(a.run("JSON.stringify(WF.session.reportItems.find(i=>i.day==='"+k+"')||null)")),open=()=>a.run("WF.session.reportItems.filter(i=>i.noteState==='draft').length");
+  assert.equal(a.run('WF.session.reportItems[0].day'),'notes');assert.match(item('targets-upwind').note,/^Upwind VMG averaged \d/);assert.equal(item('targets-upwind').noteState,'draft');
+  assert.doesNotMatch(a.$('.studio-report').textContent,/null|NaN|undefined/);
+  const n=open(),sec=a.$('.studio-report-item.is-draft');assert.ok(n>5);assert.ok(sec.querySelector('.draft-mark:not([hidden])'));
+  [...sec.querySelectorAll('button')].find(b=>b.textContent==='Klopt').click();assert.equal(open(),n-1);assert.ok(!sec.classList.contains('is-draft'));
+  a.fill('[aria-label="Toelichting bij Leg averages"]','Second beat too high');assert.equal(item('legs').noteState,'checked');
+  // Renewed in Dutch: own text stays, unchecked drafts follow, a section that is switched off can be brought back.
+  a.run("DayReport.run({lang:'nl',author:'Navigator',groups:['targets','cal']});show('report')");
+  assert.match(item('targets-upwind').note,/^Aan de wind was de VMG/);assert.equal(item('legs'),null);assert.ok(a.run("WF.session.reportTrash.some(i=>i.note==='Second beat too high')"));
+  assert.equal(a.run('WF.library.boats[0].reportSetup.lang'),'nl');assert.match(a.$('.report-cover').textContent,/Navigator/);
+  a.run('SL.validateSession(WF.snapshot())');
+  // An emptied report stays empty.
+  a.run("WF.session.reportItems=[];show('report')");await pause(80);assert.equal(a.run('WF.session.reportItems.length'),0);assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
 test('a day without phases is not added to the season',async()=>{
@@ -266,7 +284,7 @@ test('explicit phases, pair review, immutable reports and new saved versions',as
   a.run("show('cal')");a.fill('#draft-bspK','1.02');await a.click('Voorstel toepassen');assert.equal(a.run('JSON.stringify(WF.session.phaseBuild.ranges)'),ranges);
   await a.run('STUDIO.publish()');assert.equal(a.run('A.tab'),'analysis');assert.equal(a.run('WF.session.analysisVersions.length'),1);
   a.run("show('dist')");await a.click('Voeg toe aan rapport');const frozen=a.run('JSON.stringify(WF.session.reportItems[0])');
-  a.run("show('report')");a.fill('[aria-label="Toelichting 1"]','Snelheid verder onderzoeken');a.fill('[aria-label="Rapporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
+  a.run("show('report')");a.fill('[aria-label^="Toelichting bij"]','Snelheid verder onderzoeken');a.fill('[aria-label="Rapporttitel"]','Debrief race 1');assert.equal(a.$('.studio-report h1').textContent,'Debrief race 1');
   a.run("show('cal')");a.fill('#draft-bspK','1.04');await a.click('Voorstel toepassen');assert.equal(a.run('STUDIO.current()'),false);
   assert.equal(a.run('JSON.stringify(WF.session.reportItems[0].blocks)'),JSON.stringify(JSON.parse(frozen).blocks));
   await a.run('STUDIO.publish()');assert.equal(a.run('WF.session.analysisVersions.length'),2);
@@ -302,7 +320,7 @@ test('report refresh restores analysis context, handles legacy settings and supp
   await a.click('Bekijk voorbeeld');a.run('STUDIO.generate(SL.phaseDefaults(A.cfg))');await a.run('STUDIO.publish()');a.run("show('dist')");await a.click('Voeg toe aan rapport');
   a.run("window.item=WF.session.reportItems[0];delete item.settings.view;delete item.settings.cur;WF.session.analysisFilter={race:'2'};WF.session.slowThreshold=90;WF.session.distVariable='TWA';window.oldBlocks=JSON.stringify(item.blocks);STUDIO.refreshReport(item)");
   assert.equal(a.run('WF.session.analysisFilter.race'),'2');assert.equal(a.run('WF.session.distVariable'),'TWA');assert.equal(a.run('WF.session.slowThreshold'),90);assert.ok(a.run('A.view.z')>0);assert.ok(Number.isFinite(a.run('A.cur')));
-  assert.equal(a.run('item.history.length'),1);await a.click('Vorige reportversie herstellen');assert.equal(a.run('JSON.stringify(item.blocks)'),a.run('oldBlocks'));assert.equal(a.run('item.history.length'),0);
+  assert.equal(a.run('item.history.length'),1);await a.click('Vorige versie herstellen');assert.equal(a.run('JSON.stringify(item.blocks)'),a.run('oldBlocks'));assert.equal(a.run('item.history.length'),0);
   a.run("item.title='No longer present'");assert.throws(()=>a.run('STUDIO.refreshReport(item)'),/veranderd/);assert.equal(a.run('A.tab'),'report');assert.equal(a.run('WF.session.analysisFilter.race'),'2');
   a.run("window.backup=SL.encodeProject({app:'SailLens',type:'project',version:1,boats:WF.library.boats,sessions:[WF.snapshot()]})");assert.equal(a.run('SL.decodeProject(backup).sessions[0].analysisVersions.length'),1);
   a.w.projectFile={name:'saved.json',text:async()=>a.run('backup')};await a.run('WF.importFiles([projectFile])');await a.run('WF.open(WF.library.sessions.at(-1).id)');assert.equal(a.run('STUDIO.current()'),true);

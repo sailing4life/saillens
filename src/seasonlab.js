@@ -129,14 +129,15 @@ const SeasonLab=(()=>{
     g.line(shown.map(r=>[r.tws,now(r)]),css('--muted'),2);g.line(own.map(r=>[r.tws,next(r)]),css('--s1'),2.5);
     for(const r of own){for(const p of r.points)g.dot(r.tws,dayValue(r,p,k),alpha(css('--s2'),.7),s.days.find(x=>x.id===p.day)?.date+' · '+f1(dayValue(r,p,k),d),null,false,3);g.dot(r.tws,next(r),css('--s1'),'Voorstel '+f1(next(r),d),null,false,5);}
    });
+   const stay=mode==='Upwind'&&own.some(r=>fin(r.forestay));
    const line=r=>{
     const e=pickOf(r),change=h('td'),show1=()=>{const v=(vmg(e.twa,e.bsp)/r.now.vmg-1)*100;change.textContent=(v>=0?'+':'')+f1(v,1)+'%';};show1();
     const input=(k,min,max,step,label)=>h('input',{type:'number',min,max,step,value:e[k],'aria-label':label+' '+NAME[mode].toLowerCase()+' '+r.tws+' kn',onchange:ev=>{const v=+ev.target.value;if(ev.target.value===''||!(v>=min&&v<=max)){ev.target.value=e[k];return;}e[k]=v;e.use=true;box.checked=true;show1();draw();refresh();}});
     const box=h('input',{type:'checkbox',checked:e.use?'':null,'aria-label':'Overnemen '+NAME[mode].toLowerCase()+' '+r.tws+' kn',onchange:ev=>{e.use=ev.target.checked;refresh();}});
     const [name,cls]=LEVEL[r.level];
-    return h('tr',{},h('td',{},box),h('td',{class:'b'},r.tws),h('td',{},f1(r.now.twa,1)),h('td',{},input('twa',mode==='Upwind'?25:95,mode==='Upwind'?85:180,.5,'TWA')),h('td',{},f1(r.now.bsp,2)),h('td',{},input('bsp',.5,40,.05,'BSP')),change,h('td',{},f1(r.heel,0)),h('td',{},r.days),h('td',{class:cls,title:r.phases+' fases, spreiding tussen dagen '+(fin(r.sdPct)?f1(r.sdPct,1)+'% VMG en '+f1(r.sdTwa,1)+'°':'onbekend')},name));
+    return h('tr',{},h('td',{},box),h('td',{class:'b'},r.tws),h('td',{},f1(r.now.twa,1)),h('td',{},input('twa',mode==='Upwind'?25:95,mode==='Upwind'?85:180,.5,'TWA')),h('td',{},f1(r.now.bsp,2)),h('td',{},input('bsp',.5,40,.05,'BSP')),change,h('td',{},f1(r.heel,0)),...(stay?[h('td',{},f1(r.forestay,1))]:[]),h('td',{},r.days),h('td',{class:cls,title:r.phases+' fases, spreiding tussen dagen '+(fin(r.sdPct)?f1(r.sdPct,1)+'% VMG en '+f1(r.sdTwa,1)+'°':'onbekend')},name));
    };
-   const t=table(['Overnemen','TWS','TWA nu','TWA voorstel','BSP nu','BSP voorstel','VMG','Helling','Dagen','Zekerheid'],[],'num');t.querySelector('tbody').append(...own.map(line));
+   const t=table(['Overnemen','TWS','TWA nu','TWA voorstel','BSP nu','BSP voorstel','VMG','Helling',...(stay?['Forestay']:[]),'Dagen','Zekerheid'],[],'num');t.querySelector('tbody').append(...own.map(line));
    c.append(card(NAME[mode],legend([[css('--muted'),'Polar nu'],[css('--s1'),'Voorstel'],[css('--s2'),'Per dag']]),h('div',{class:'grid2 target-charts'},...cells.map(x=>h('div',{},x))),h('div',{class:'target-table'},t)));draw();
   }
   refresh();

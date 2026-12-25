@@ -1,100 +1,158 @@
 'use strict';
-/* The standard day report: a fixed set of sections in the order of the team's own performance reports.
-   Sections are captured like any other report card, so they keep the session version they were made from. */
+/* The standard day report, in the order of the team's own performance reports: day, distribution, races, upwind, downwind,
+   calibration. Graphs and tables are captured like any other report card, so they keep the session version they were made from.
+   Every section also gets a draft comment (reportdraft.js) that stays marked as draft until someone has checked it. */
 const DayReport=(()=>{
- const S=()=>WF.session,L={Port:'BB',Stbd:'SB'},LABEL={abs_heel:'|Heel| (°)',absTWA:'|TWA| (°)',Rudder_norm:'Roer (°, per boeg genormaliseerd)',absAWA:'|AWA| (°)',BSP:'BSP (kn)',TWS:'TWS (kn)'},NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve wind',BroadReaching:'Ruime wind'};
- const help=t=>h('p',{class:'muted'},t);
- const has=k=>!!A.D.ch[k], count=mode=>A.D.phases.filter(p=>p.mode===mode).length;
- const both=(title,why,run,min=5)=>['Upwind','Downwind'].map(mode=>({key:title.key+'-'+mode.toLowerCase(),title:NAME[mode]+' · '+title.text,group:title.key,
-  skip:()=>count(mode)<min?'minder dan '+min+' fases '+NAME[mode].toLowerCase():why?.(mode)||'',run:c=>run(c,mode)}));
- const xy=(c,mode,x,y,o={})=>has(x)&&has(y)&&blkXY(c,{x,y,mode,by:'Tack',h:205,names:L,xl:LABEL[x]||x,yl:LABEL[y]||y,title:(LABEL[y]||y)+' tegen '+(LABEL[x]||x),...o});
+ const S=()=>WF.session;
+ let lang='en';
+ const T=(en,nl)=>lang==='nl'?nl:en,help=t=>h('p',{class:'muted'},t),h4=t=>h('h4',{},t);
+ const tacks=()=>({Port:T('Port','BB'),Stbd:T('Stbd','SB')});
+ const modeName=m=>({Upwind:T('Upwind','Aan de wind'),Downwind:T('Downwind','Voor de wind'),Reaching:T('Reaching','Halve wind'),BroadReaching:T('Broad reaching','Ruime wind')}[m]||m);
+ const label=k=>({abs_heel:T('Heel (°)','Helling (°)'),absTWA:'TWA (°)',Rudder_norm:T('Rudder (°, normalised per tack)','Roer (°, per boeg genormaliseerd)'),abs_rudder:T('Rudder (°)','Roer (°)'),absAWA:'AWA (°)',Forestay:'Forestay',BSP:'BSP (kn)',TWS:'TWS (kn)','BSP_trg%':T('BSP / target (%)','BSP / target (%)'),'BSPpol%':T('BSP / polar (%)','BSP / polar (%)'),'VMG%':T('VMG / target (%)','VMG / target (%)')}[k]||k);
+ const has=k=>!!A.D.ch[k],some=k=>A.D.phases.some(p=>fin(p.v[k])),inMode=mode=>A.D.phases.filter(p=>p.mode===mode),tackLegend=()=>legend([[css('--port'),tacks().Port],[css('--stbd'),tacks().Stbd]]);
+ /* Races as numbered in the regatta; a recalled start keeps its data but gets no number. */
+ let names={races:[],skipped:[],names:{}};
+ const raceName=n=>names.names[n]??n,legName=n=>String(n).replace(/^R(\d+)L/,(all,r)=>names.names[r]!=null?'R'+names.names[r]+'L':T('recall ','herstart ')+'L');
+ const raceSpan=n=>{let a=-1,b=-1;for(let i=A.D.i0;i<A.D.i1;i++)if(+A.D.L.race[i]===+n){if(a<0)a=i;b=i;}return a<0?null:[a,b+1];};
+ function trend(limit,run){const old=A.trend;A.trend={type:'Local (smooth)',fvar:limit?'VMG%':'',fmin:limit?String(limit):'',hide:false,band:false,resid:false};try{run();}finally{A.trend=old;}}
+ const xy=(c,mode,x,y,o={})=>has(x)&&has(y)&&blkXY(c,{x,y,mode,by:'Tack',h:205,names:tacks(),xl:label(x),yl:label(y),title:label(y)+T(' vs ',' tegen ')+label(x),...o});
+
  function dayTable(c,full){
-  const s=full.sum,m=meta(),D=full,pct=(a,b)=>b?f1(a/b*100)+'%':'',phases=A.D.phases;
-  const row=(name,q,d=1)=>q?[name,f1(q.min,d),{t:f1(q.avg,d),c:'b'},f1(q.max,d)]:null;
-  c.append(table(['Dag',''],[['Boot',S().profile.name],['Evenement',[m.desc,m.location].filter(Boolean).join(' · ')||'–'],['Soort dag',m.daytype||'–'],
-    ['Tijd',dstr(s.t0)+' – '+tstr(s.t1)],['Zeilen',s.sails.join(', ')||'–'],['Polar',D.polarSrc==='file'?A.files.polar||'geladen polar':D.polarSrc==='log'?'targets uit het log':'geen']],'kv'),
-   table(['Hele dag','Min','Gem','Max'],[row('BSP (kn)',s.BSP,1),row('TWS (kn)',s.TWS,1),row('TWD (°)',s.TWD,0)].filter(Boolean),'num'),
-   table(['Tijd en afstand','','Aandeel'],[['Vaartijd (BSP > 1 kn)',dur(s.sailing),''],['Boven 80% polar',dur(s.active),pct(s.active,s.sailing)],['Race',dur(s.racing),pct(s.racing,s.sailing)],
-    ['Afstand',f1(s.dist,1)+' nm',''],['Overstag / gijpen',s.tacks+' / '+s.gybes,''],['Fases in dit rapport',phases.length+' × '+D.cfg.phaseLen+' s','']],'num'));
+  const s=full.sum,m=meta(),D=full,pct=(a,b)=>b?f1(a/b*100)+'%':'',row=(name,q,d=1)=>q?[name,f1(q.min,d),{t:f1(q.avg,d),c:'b'},f1(q.max,d)]:null;
+  c.append(table([T('Day','Dag'),''],[[T('Boat','Boot'),S().profile.name],[T('Event','Evenement'),[m.desc,place_(m)].filter(Boolean).join(' · ')||'–'],[T('Day type','Soort dag'),m.daytype||'–'],
+    [T('Time','Tijd'),dstr(s.t0)+' – '+tstr(s.t1)],[T('Sails up','Zeilen'),s.sails.join(', ')||'–'],['Polar',D.polarSrc==='file'?A.files.polar||T('loaded polar','geladen polar'):D.polarSrc==='log'?T('targets from the log','targets uit het log'):T('none','geen')]],'kv'),
+   table([T('Whole day','Hele dag'),'Min',T('Avg','Gem'),'Max'],[row('BSP (kn)',s.BSP,1),row('TWS (kn)',s.TWS,1),row('TWD (°)',s.TWD,0)].filter(Boolean),'num'),
+   table([T('Time and distance','Tijd en afstand'),'',T('Share','Aandeel')],[[T('Sailing (BSP > 1 kn)','Vaartijd (BSP > 1 kn)'),dur(s.sailing),''],[T('Above 80% polar','Boven 80% polar'),dur(s.active),pct(s.active,s.sailing)],[T('Racing','Race'),dur(s.racing),pct(s.racing,s.sailing)],
+    [T('Distance','Afstand'),f1(s.dist,1)+' nm',''],[T('Tacks / gybes','Overstag / gijpen'),s.tacks+' / '+s.gybes,''],[T('Phases in this report','Fases in dit rapport'),A.D.phases.length+' × '+D.cfg.phaseLen+' s','']],'num'));
+  const own=[m.comments,...(S().notes||[]).map(n=>n.text)].map(t=>String(t||'').trim()).filter(Boolean);
+  if(own.length)c.append(h4(T('Comments of the day','Opmerkingen van de dag')),...own.map(t=>h('p',{},t)));
+ }
+ const place_=m=>/^not\s?set$/i.test(m.location||'')?'':m.location;
+ function events(c){
+  const D=A.D,NAMES={RaceStartGun:T('Start','Start'),RaceMark:T('Mark','Boei'),RaceFinish:'Finish',SailsUp:T('Sails','Zeilen'),ManualEntry:T('Setting','Instelling')},starts=SL.starts(D),list=D.L.list.filter(e=>NAMES[e.type]&&e.i>=D.i0&&e.i<D.i1&&(e.attr||e.comments||/^Race/.test(e.type)));let last='';
+  const rows=[];for(const e of list){const st=e.type==='RaceStartGun'&&starts.find(x=>x.i===e.i),n=D.L.race[e.i]||e.attr;let text=e.attr||'';
+   if(e.type==='SailsUp'){text=text.replace(/;+/g,';').split(';').filter(Boolean).join(' / ');if(text===last)continue;last=text;}
+   if(e.type==='RaceStartGun')text=(names.names[n]!=null?T('Race ','Race ')+names.names[n]:T('Recalled or abandoned','Herstart of afgebroken'))+(st&&fin(st.pct)?T(`, ${f1(st.pct,0)}% of target speed`,`, ${f1(st.pct,0)}% van de targetsnelheid`):'');
+   if(e.type==='RaceFinish')text='';
+   if(e.type==='ManualEntry')text=text.split(';').join(', ').replace(/=/g,' ');
+   rows.push([tstr(iT(e.i)),NAMES[e.type],text,(e.comments||'').trim()]);}
+  c.append(table([T('Time','Tijd'),'Event','',T('Comment','Opmerking')],rows.slice(0,80)));
  }
  function bins(c){
   const ps=A.D.phases,near=(arr,v)=>arr.reduce((b,x)=>Math.abs(x-v)<Math.abs(b-v)?x:b),bin={};
   for(const p of ps){if(!fin(p.v.TWS)||!fin(p.v.TWA))continue;const key=Math.max(2,Math.round(p.v.TWS/2)*2)+'|'+near(TWAB,Math.abs(p.v.TWA));(bin[key]||=[]).push(p);}
   const tws=[...new Set(Object.keys(bin).map(k=>+k.split('|')[0]))].sort((a,b)=>b-a),twa=TWAB.filter(a=>tws.some(w=>bin[w+'|'+a]));
   const most=Math.max(...Object.values(bin).map(b=>b.length)),sails=catInfo('Sails');
-  const grid=(title,cell)=>c.append(h('h4',{},title),table(['TWS \\ TWA',...twa.map(String)],tws.map(w=>[{t:String(w),c:'b'},...twa.map(a=>bin[w+'|'+a]?cell(bin[w+'|'+a]):'')]),'num bins'));
-  grid('Aantal fases',b=>({t:b.length,s:'background:'+alpha(css('--seq1'),.08+.5*b.length/most)}));
-  grid('Zeilen (meest gebruikt)',b=>{const name=SL.mostCommon(b.map(p=>p.sails));return {t:name,s:'background:'+alpha(sails.col(sails.all.includes(name)?name:'Other'),.3)};});
-  for(const [k,title]of [['VMG%','Gemiddelde VMG% (halve en ruime wind: BSP/polar)'],['BSPpol%','Gemiddelde BSP/polar (%)']]){
+  const grid=(title,cell)=>c.append(h4(title),table(['TWS \\ TWA',...twa.map(String)],tws.map(w=>[{t:String(w),c:'b'},...twa.map(a=>bin[w+'|'+a]?cell(bin[w+'|'+a]):'')]),'num bins'));
+  grid(T('Number of phases','Aantal fases'),b=>({t:b.length,s:'background:'+alpha(css('--seq1'),.08+.5*b.length/most)}));
+  grid(T('Sails (most used)','Zeilen (meest gebruikt)'),b=>{const name=SL.mostCommon(b.map(p=>p.sails));return {t:name,s:'background:'+alpha(sails.col(sails.all.includes(name)?name:'Other'),.3)};});
+  for(const [k,title]of [['VMG%',T('Average VMG% (reaching: BSP/polar)','Gemiddelde VMG% (halve en ruime wind: BSP/polar)')],['BSPpol%',T('Average BSP/polar (%)','Gemiddelde BSP/polar (%)')]]){
    const col=scale(k,[]);grid(title,b=>{const v=SL.mean(b.map(p=>p.v[k]));return {t:f1(v,0),s:heat(v,col)};});
   }
  }
  function legs(c){
-  const D=A.D,extra=['Forestay',...manualKeys()].filter(hasVar),good=scale('VMG%',[]);
-  c.append(table(['Rak','Koers','Duur','Zeilen','Fases','TWS','BSP','BSP/target %','BSP/polar %','|TWA|','ΔTWA','VMG','VMG%','|Heel|','Roer',...extra],
-   D.legs.map(l=>{const v=l.v,pc=k=>({t:f1(v[k]),s:heat(v[k],good)});
-    return [{t:l.name,c:'b'},NAME[l.mode]||l.mode,dur(l.dur),l.sails,l.n,f1(v.TWS),f1(v.BSP,2),pc('BSP_trg%'),pc('BSPpol%'),f1(v.absTWA),f1(v['ΔTWA']),f1(v.VMG,2),pc('VMG%'),f1(v.abs_heel),f1(v.Rudder_norm),...extra.map(k=>f1(v[k],2))];}),'num'),
-   help('Gemiddelde van de gebruikte fases per rak, dus zonder manoeuvres en stilliggen. Roer is per boeg genormaliseerd.'));
+  const D=A.D,extra=['Forestay',...manualKeys()].filter(hasVar),good=scale('VMG%',[]),head=[T('Leg','Rak'),T('Course','Koers')];
+  const cols=v=>{const pc=k=>({t:f1(v[k]),s:heat(v[k],good)});return [f1(v.TWS),f1(v.TWD,0),f1(v.BSP,2),pc('BSP_trg%'),f1(v.absTWA),f1(v['ΔTWA']),pc('VMG%'),f1(v.abs_heel),f1(v.Rudder_norm),...extra.map(k=>f1(v[k],2))];};
+  const names=['TWS','TWD','BSP','BSP%','TWA','ΔTWA','VMG%',T('Heel','Helling'),T('Rudder','Roer'),...extra.map(k=>k.replace(/_/g,' '))];
+  c.append(table([...head,T('Time','Duur'),T('Sails','Zeilen'),T('Phases','Fases'),...names],D.legs.map(l=>[{t:legName(l.name),c:'b'},modeName(l.mode),dur(l.dur),l.sails,l.n,...cols(l.v)]),'num'));
+  if(D.phases.some(p=>p.race)){
+   const rows=[];for(const l of D.legs)for(const t of ['Port','Stbd']){const ps=D.phases.filter(p=>p.raceLeg===l.name&&p.tack===t&&p.mode===l.mode);if(ps.length<2)continue;const v={};for(const k of ['TWS','TWD','BSP','BSP_trg%','absTWA','ΔTWA','VMG%','abs_heel','Rudder_norm',...extra])v[k]=has(k)||fin(ps[0].v[k])?SL.avgPh(ps,k):NaN;
+    rows.push([{t:legName(l.name),c:'b'},modeName(l.mode),{t:tacks()[t],s:'background:'+alpha(css(t==='Port'?'--port':'--stbd'),.18)},ps.length,...cols(v)]);}
+   if(rows.length)c.append(h4(T('Per tack','Per boeg')),table([...head,T('Tack','Boeg'),T('Phases','Fases'),...names],rows,'num'));
+  }
+  c.append(help(T('Averages of the phases used in this report, so without manoeuvres and stops.','Gemiddelde van de gebruikte fases per rak, dus zonder manoeuvres en stilliggen.')));
  }
  function distribution(c,mode){
-  const D=A.D,md=SL.MODES.indexOf(mode);
-  c.append(legend([[css('--port'),'BB'],[css('--stbd'),'SB']]));
-  for(const [k,label]of [['TWS','TWS (kn)'],['absTWA','|TWA| (°)'],['BSPpol%','BSP/polar (%)'],['VMG%','VMG%'],['abs_heel','|Heel| (°)'],['abs_rudder','|Roer| (°)']]){
-   if(!has(k))continue;const P=[],Q=[];
-   for(let i=D.i0;i<D.i1;i++)if(D.mode[i]===md&&D.ch.BSP[i]>=D.cfg.minBsp&&fin(D.ch[k][i]))(D.tack[i]<0?P:Q).push(D.ch[k][i]);
+  const D=A.D,md=SL.MODES.indexOf(mode);c.append(tackLegend());
+  for(const k of ['TWS','absTWA','BSP_trg%','VMG%','abs_heel','abs_rudder']){
+   const key=k==='BSP_trg%'&&!some(k)?'BSPpol%':k;if(!has(key))continue;const P=[],Q=[];
+   for(let i=D.i0;i<D.i1;i++)if(D.mode[i]===md&&D.ch.BSP[i]>=D.cfg.minBsp&&fin(D.ch[key][i]))(D.tack[i]<0?P:Q).push(D.ch[key][i]);
    const all=P.concat(Q);if(all.length<60)continue;
-   let lo=SL.quant(all,.01),hi=SL.quant(all,.99);if(/%/.test(k)){lo=Math.max(lo,70);hi=Math.min(hi,130);}
+   let lo=SL.quant(all,.01),hi=SL.quant(all,.99);if(/%/.test(key)){lo=Math.max(lo,70);hi=Math.min(hi,130);}
    const n=30,w=(hi-lo)/n||1,hist=arr=>{const out=new Array(n).fill(0);for(const v of arr){const b=Math.floor((v-lo)/w);if(b>=0&&b<n)out[b]++;}return out.map(x=>x/all.length*100);};
    const hp=hist(P),hq=hist(Q),cv=h('canvas');c.append(cv);
-   const p=plot(cv,{xr:[lo,hi],yr:[0,Math.max(...hp,...hq)*1.1||1],h:170,title:label,yl:'% van tijd'}),bw=Math.max(1,(p.X(lo+w)-p.X(lo))/2-1);
+   const p=plot(cv,{xr:[lo,hi],yr:[0,Math.max(...hp,...hq)*1.1||1],h:170,title:label(key),yl:T('% of time','% van tijd')}),bw=Math.max(1,(p.X(lo+w)-p.X(lo))/2-1);
    [[hp,'--port',0],[hq,'--stbd',bw+1]].forEach(([arr,col,off])=>{p.c.fillStyle=css(col);arr.forEach((v,b)=>{if(v)p.c.fillRect(p.X(lo+b*w)+off,p.Y(v),bw,p.Y(0)-p.Y(v));});});
   }
-  c.append(help('Alle seconden op deze koers binnen het rapporttijdvak, ook buiten de fases.'));
+  c.append(help(T('All seconds on this course within the report window, also outside the phases.','Alle seconden op deze koers binnen het rapporttijdvak, ook buiten de fases.')));
  }
- function targets(c,mode){
-  c.append(legend([[css('--port'),'BB'],[css('--stbd'),'SB']]));
-  for(const [y,notes,ysuf]of [['ΔBSP',['Sneller','Langzamer'],''],['ΔTWA',['Lager','Hoger'],'°'],['ΔVMG',['Beter','Slechter'],''],['ΔVMG%',['Beter','Slechter'],'%']])
-   blkXY(c,{x:'TWS',y,mode,by:'Tack',zero:0,notes,h:158,ysuf,names:L,xl:y==='ΔVMG%'?'TWS (kn)':''});
-  c.append(help('Elke stip is een fase, de nullijn is de target.'));
+ function against(c,mode,by){
+  if(by==='Tack')c.append(tackLegend());else{const ci=catInfo(by),ps=inMode(mode);c.append(legend(ci.all.filter(k=>ps.some(p=>ci.key(p)===k)).map(k=>[ci.col(k),k])));}
+  for(const [y,notes,ysuf]of [['ΔBSP',[T('Faster','Sneller'),T('Slower','Langzamer')],''],['ΔTWA',[T('Lower','Lager'),T('Higher','Hoger')],'°'],['ΔVMG%',[T('Better','Beter'),T('Worse','Slechter')],'%']])
+   blkXY(c,{x:'TWS',y,mode,by,zero:0,notes,h:180,ysuf,names:by==='Tack'?tacks():undefined,xl:y==='ΔVMG%'?'TWS (kn)':''});
  }
- function quality(c,mode){
-  const old=A.trend;A.trend={type:'Local (smooth)',fvar:'VMG%',fmin:'98',hide:false,band:false,resid:false};
-  try{for(const y of ['absAWA','BSP'])xy(c,mode,'TWS',y,{cvar:'VMG%',h:250});}finally{A.trend=old;}
-  c.append(help('Kleur is VMG%. De trend loopt alleen door fases met minstens 98% VMG; de rest staat vaag.'));
+ function averages(rows,first){const col=scale('VMG%',[]),a=(ps,k)=>SL.mean(ps.map(p=>p.v[k]).filter(fin));return table([first,T('Phases','Fases'),'TWS','TWA','BSP%','VMG%',T('Heel','Helling')],rows.map(([n,ps,count])=>[{t:n,c:'b'},count??ps.length,f1(a(ps,'TWS')),f1(a(ps,'absTWA')),f1(a(ps,'BSP_trg%')),{t:f1(a(ps,'VMG%')),s:heat(a(ps,'VMG%'),col)},f1(a(ps,'abs_heel'))]),'num');}
+ const sailsOf=mode=>{const by={};for(const p of inMode(mode))if(p.sails&&p.sails!=='-'&&!/ only$/.test(p.sails))(by[p.sails]||=[]).push(p);return Object.entries(by).filter(x=>x[1].length>=6).sort((a,b)=>b[1].length-a[1].length);};
+ function modes(c,mode){
+  const m=SL.modeSplit(A.D.phases,mode),n=g=>g.reduce((s,x)=>s+x.n,0);c.append(averages([[T('Higher third','Hoogste derde'),m.high,n(m.high)],[T('Lower third','Laagste derde'),m.low,n(m.low)]],'Mode'));
+  trend(0,()=>xy(c,mode,'ΔTWA','VMG%',{h:250,xl:T('TWA relative to target (°, right is lower)','TWA ten opzichte van target (°, rechts is lager)')}));
+  c.append(help(T('Phases sorted by angle relative to other phases in the same wind; the outer thirds are compared.','Fases gesorteerd op hoek ten opzichte van andere fases in dezelfde wind; het hoogste en laagste derde worden vergeleken.')));
  }
- function calibration(c){
-  const D=A.D,cols=[['TWS',1],['TWA',1],['Heel',1],['BSP',2],['SOG',2],['BSP-SOG',2],['BSP/SOG%',1],['HDG',0],['COG',0],['HDG-COG',1],['CUR_DIR',0],['CUR_RATE',2]],rows=[];
+ function trim(c,mode){
+  const up=mode==='Upwind',limit=up?100:98,rows=SL.goodSetup(A.D.phases,mode,limit),fs=up&&rows.some(r=>fin(r.forestay));
+  if(rows.length)c.append(h4(T(`Median while VMG was ${limit}% or better`,`Mediaan bij minstens ${limit}% VMG`)),table(['TWS',T('Phases','Fases'),'BSP','TWA','AWA',T('Heel','Helling'),T('Rudder port','Roer BB'),T('Rudder stbd','Roer SB'),...(fs?['Forestay']:[])],rows.map(r=>[{t:String(r.tws),c:'b'},r.n,f1(r.bsp,2),f1(r.twa),f1(r.awa),f1(r.heel),f1(r.rudderP),f1(r.rudderS),...(fs?[f1(r.forestay,1)]:[])]),'num'));
+  trend(limit,()=>{for(const y of ['abs_heel','Rudder_norm',up?'Forestay':'absAWA','BSP'])if(some(y))xy(c,mode,'TWS',y,{cvar:'VMG%',h:230});});
+  c.append(help(T(`Colour is VMG%. The trend only uses phases with ${limit}% VMG or more; the others are faded.`,`Kleur is VMG%. De trend loopt alleen door fases met minstens ${limit}% VMG; de rest staat vaag.`)));
+ }
+ function calBsp(c){
+  const D=all,cols=[['TWS',1],['TWA',1],['Heel',1],['BSP',2],['SOG',2],['BSP-SOG',2],['BSP/SOG%',1],['HDG',0],['COG',0],['HDG-COG',1],['CUR_DIR',0],['CUR_RATE',2]],rows=[];
   // Same definition as RaceReplay: GPS minus BSP along the heading. Leeway stays in the figure, which is what makes it swing from tack to tack.
   const current=(mode,tack)=>{const r=Math.PI/180,mv=D.magVar||0,e=[],n=[];for(const p of D.phases)if(p.mode===mode&&p.tack===tack&&[p.v.SOG,p.v.COG,p.v.BSP,p.v.HDG].every(fin)){e.push(p.v.SOG*Math.sin(p.v.COG*r)-p.v.BSP*Math.sin((p.v.HDG+mv)*r));n.push(p.v.SOG*Math.cos(p.v.COG*r)-p.v.BSP*Math.cos((p.v.HDG+mv)*r));}
    return e.length?{CUR_RATE:Math.hypot(SL.mean(e),SL.mean(n)),CUR_DIR:SL.w360(Math.atan2(SL.mean(e),SL.mean(n))/r)}:{};};
   for(const g of SL.calTable(D)){
    const pair=g.rows.map(r=>({...r,...current(g.mode,r.tack)}));
-   for(const r of pair)rows.push([{t:NAME[g.mode]||g.mode,c:'b'},{t:L[r.tack],s:'background:'+alpha(css(r.tack==='Port'?'--port':'--stbd'),.18)},r.n,...cols.map(([k,d])=>f1(r[k],d))]);
-   if(pair.length===2)rows.push(['',{t:'BB − SB',c:'b'},'',...cols.map(([k,d])=>({t:['HDG','COG'].includes(k)?'':f1(k==='CUR_DIR'?SL.w180(pair[0][k]-pair[1][k]):pair[0][k]-pair[1][k],d),c:'b'}))]);
+   for(const r of pair)rows.push([{t:modeName(g.mode),c:'b'},{t:tacks()[r.tack],s:'background:'+alpha(css(r.tack==='Port'?'--port':'--stbd'),.18)},r.n,...cols.map(([k,d])=>f1(r[k],d))]);
+   if(pair.length===2)rows.push(['',{t:tacks().Port+' − '+tacks().Stbd,c:'b'},'',...cols.map(([k,d])=>({t:['HDG','COG'].includes(k)?'':f1(k==='CUR_DIR'?SL.w180(pair[0][k]-pair[1][k]):pair[0][k]-pair[1][k],d),c:'b'}))]);
   }
-  c.append(h('h4',{},'Snelheid, koers en stroom per boeg'),table(['Koers','Boeg','Fases',...cols.map(x=>x[0])],rows,'num'),help('Stroom is GPS min BSP langs de voorliggende koers, zonder leewaycorrectie, zoals in RaceReplay. Zwaait hij van boeg tot boeg, kijk dan naar leeway, kompas of BSP.'));
-  const col=scale('ΔTWD',[8]);
-  for(const [type,title]of [['Tack','Per overstag'],['Gybe','Per gijp']]){
-   // Bearing away onto a run also crosses the wind; only close-hauled tacks and square gybes say something about the vane.
-   const r=SL.twdPairs(D,type,null).filter(x=>type==='Tack'?x.twaP<70&&x.twaS<70:x.twaP>110&&x.twaS>110);c.append(h('h4',{},title+': windvaan en upwash'));
-   if(!r.length){c.append(help('Geen manoeuvres met bruikbare fases aan beide kanten.'));continue;}
-   const m=k=>SL.mean(r.map(x=>x[k])),d=v=>({t:f1(v),s:heat(v,col)}),line=(t,x,P,Q,D2)=>[t,f1(x('tws')),f1(x('awaP')),f1(x('awaS')),d(x('awaP')-x('awaS')),f1(x('twaP')),f1(x('twaS')),d(x('twaP')-x('twaS')),f1(P),f1(Q),d(D2)];
-   c.append(table(['Tijd','TWS','AWA BB','AWA SB','ΔAWA','TWA BB','TWA SB','ΔTWA','TWD BB','TWD SB','ΔTWD'],[...r.map(x=>line(tstr(iT(x.i)),k=>x[k],x.P,x.S,x.d)),line({t:'Gemiddeld',c:'b'},m,SL.cmean(r.map(x=>x.P)),SL.cmean(r.map(x=>x.S)),m('d'))],'num'));
-  }
+  c.append(table([T('Course','Koers'),T('Tack','Boeg'),T('Phases','Fases'),...cols.map(x=>x[0])],rows,'num'),help(T('All phases of the day. Current is GPS minus BSP along the heading, without leeway correction.','Alle fases van de dag. Stroom is GPS min BSP langs de voorliggende koers, zonder leewaycorrectie.')));
  }
- const track=(key,k,title)=>({key,title,group:'track',skip:()=>!has('Lat')||!has('Lon')?'geen GPS-positie in het log':!has(k)?k+' ontbreekt':'',run:c=>{const cv=h('canvas');c.append(cv);drawMap(cv,{v:k,h:560,barbs:true});}});
- const SECTIONS=[
-  {key:'day',title:'Dagoverzicht',group:'day',run:(c,full)=>dayTable(c,full)},
-  {key:'bins',title:'Bin report',group:'bins',run:bins},
-  ...both({key:'dist',text:'verdeling'},null,distribution),
-  track('track-target','BSP_trg%','Track · BSP ten opzichte van target'),track('track-polar','BSPpol%','Track · BSP ten opzichte van polar'),track('track-twd','TWD','Track · windrichting'),
-  {key:'legs',title:'Rakgemiddelden',group:'legs',skip:()=>A.D.legs.length?'':'geen rakken in dit tijdvak',run:legs},
-  ...both({key:'targets',text:'ten opzichte van target'},()=>A.D.phases.some(p=>fin(p.v['ΔVMG%']))?'':'geen targets of polar',targets),
-  ...both({key:'xy',text:'VMG% tegen helling, hoek en roer'},()=>A.D.phases.some(p=>fin(p.v['VMG%']))?'':'geen targets of polar',(c,mode)=>{for(const x of ['abs_heel','absTWA','Rudder_norm'])xy(c,mode,x,'VMG%');}),
-  ...both({key:'best',text:'wat werkte bij 98% VMG en hoger'},()=>A.D.phases.some(p=>fin(p.v['VMG%']))?'':'geen targets of polar',quality),
-  {key:'cal',title:'Kalibratie',group:'cal',run:calibration}
- ];
- const GROUPS=[['day','Dagoverzicht'],['bins','Bin report'],['dist','Verdelingen per boeg'],['track','Tracks'],['legs','Rakgemiddelden'],['targets','Ten opzichte van target'],['xy','VMG% tegen helling, hoek en roer'],['best','Beste fases (VMG ≥ 98%)'],['cal','Kalibratie']];
+ function calAwa(c){
+  const {up,dn,offset}=SL.awaCheck(all),off=Math.round(offset*10)/10,rows=(off?SL.awaTable(all,off):SL.awaTable(all,0)).filter(Boolean),n=r=>r.lab.replace(/^Up/,modeName('Upwind')).replace(/^Dn/,modeName('Downwind')).replace(/port$/,tacks().Port).replace(/stbd$/,tacks().Stbd);
+  const pair=[];for(const [t,x]of [[T('Upwind, over tacks','Aan de wind, over overstagen'),up],[T('Downwind, over gybes','Voor de wind, over gijpen'),dn]])if(x)pair.push([t,x.n,{t:f1(x.m),c:'b'},'± '+f1(x.se)]);
+  if(pair.length)c.append(table([T('AWA port − starboard','AWA BB − SB'),T('Turns','Manoeuvres'),T('Difference (°)','Verschil (°)'),T('Uncertainty','Onzekerheid')],pair,'num'));
+  if(rows.length)c.append(h4(off?T(`AWA offset change of ${off>0?'+':''}${f1(off)}°: before and after`,`AWA-offset ${off>0?'+':''}${f1(off)}°: voor en na`):T('Average per tack','Gemiddelde per boeg')),table(['',T('Phases','Fases'),'AWA','TWS','TWA',...(off?[T('New AWA','AWA nieuw'),T('New TWS','TWS nieuw'),T('New TWA','TWA nieuw')]:[])],rows.map(r=>[{t:n(r),c:'b'},r.n,f1(r.oAWA),f1(r.oTWS),f1(r.oTWA),...(off?[{t:f1(r.nAWA),c:'b'},f1(r.nTWS),f1(r.nTWA)]:[])]),'num'));
+ }
+ function calTwd(c){
+  const col=scale('ΔTWD',[8]);
+  for(const [type,title]of [['Tack',T('Per tack','Per overstag')],['Gybe',T('Per gybe','Per gijp')]]){
+   const r=SL.turnPairs(all,type);c.append(h4(title));if(!r.length){c.append(help(T('No turns with steady sailing on both sides.','Geen manoeuvres met stabiel varen aan beide kanten.')));continue;}
+   const m=k=>SL.mean(r.map(x=>x[k])),d=v=>({t:f1(v),s:heat(v,col)}),line=(t,x,P,Q,D2)=>[t,f1(x('tws')),f1(x('awaP')),f1(x('awaS')),d(x('awaP')-x('awaS')),f1(x('twaP')),f1(x('twaS')),d(x('twaP')-x('twaS')),f1(P),f1(Q),d(D2)];
+   c.append(table([T('Time','Tijd'),'TWS','AWA P','AWA S','ΔAWA','TWA P','TWA S','ΔTWA','TWD P','TWD S','ΔTWD'],[...r.map(x=>line(tstr(iT(x.i)),k=>x[k],x.P,x.S,x.d)),line({t:T('Average','Gemiddeld'),c:'b'},m,SL.cmean(r.map(x=>x.P)),SL.cmean(r.map(x=>x.S)),m('d'))],'num'));
+  }
+  const ud=SL.upDownWind(A.D.legs);if(ud.length)c.append(h4(T('TWS upwind against downwind','TWS aan de wind tegen voor de wind')),table([T('Upwind leg','Rak aan de wind'),T('Downwind leg','Rak voor de wind'),T('TWS up','TWS aan'),T('TWS down','TWS voor'),T('Difference','Verschil')],ud.map(x=>[legName(x.up),legName(x.dn),f1(x.twsUp),f1(x.twsDn),{t:f1(x.d),c:'b'}]),'num'));
+ }
+ function track(c,span){
+  const D=A.D,[lo,hi]=span,data={...D,i0:lo,i1:hi},G=mapGeom(D),bx=[Infinity,-Infinity],by=[Infinity,-Infinity];
+  for(let i=lo;i<hi;i++)if(fin(G.x[i])){bx[0]=Math.min(bx[0],G.x[i]);bx[1]=Math.max(bx[1],G.x[i]);by[0]=Math.min(by[0],G.y[i]);by[1]=Math.max(by[1],G.y[i]);}
+  data._geo=G;const speed=some('BSP_trg%')?'BSP_trg%':'BSPpol%';
+  for(const [k,t]of [[speed,label(speed)],['VMG%',label('VMG%')],['TWD','TWD (°)']]){if(!has(k))continue;const cv=h('canvas');c.append(h4(t),cv);drawMap(cv,{data,v:k,h:340,range:span,bounds:{bx,by},barbs:true});}
+ }
+
+ let all=null;
+ const both=(group,title,skip,run,min=6)=>mode=>({key:group+'-'+mode.toLowerCase(),group,chapter:modeName(mode)+T(' performance',''),title,skip:()=>inMode(mode).length<min?T(`fewer than ${min} phases`,`minder dan ${min} fases`):skip?.(mode)||'',run:c=>run(c,mode)});
+ function sections(){
+  const noTarget=()=>some('ΔVMG%')?'':'geen targets of polar',D=A.D,cal=T('Calibration','Kalibratie'),races=T('Races','Races');
+  const perf=[both('targets',T('Against target, by tack','Ten opzichte van target, per boeg'),noTarget,(c,m)=>{against(c,m,'Tack');c.append(help(T('Each dot is a phase; the zero line is the target.','Elke stip is een fase, de nullijn is de target.')));}),
+   both('sails',T('By sail','Per zeil'),m=>noTarget()||(sailsOf(m).length<2?'één zeil gebruikt':''),(c,m)=>{c.append(averages(sailsOf(m),T('Sail','Zeil')));against(c,m,'Sails');}),
+   both('modes',T('Higher and lower mode','Hoge en lage mode'),m=>noTarget()||(SL.modeSplit(A.D.phases,m)?'':'te weinig verschil in hoek'),modes),
+   both('trim',T('Trim while on target','Trim op target'),noTarget,trim),
+   both('xy',T('VMG against heel, angle and rudder','VMG% tegen helling, hoek en roer'),noTarget,(c,m)=>trend(0,()=>{for(const x of ['abs_heel','absTWA','Rudder_norm'])xy(c,m,x,'VMG%');}))];
+  const gps=()=>!has('Lat')||!has('Lon')?'geen GPS-positie in het log':'',maps=names.races.map(n=>({key:'race-'+n,group:'race',chapter:races,title:'Race '+raceName(n),skip:()=>gps()||(raceSpan(n)?'':'geen data'),run:c=>track(c,raceSpan(n))}));
+  return [
+   {key:'notes',group:'notes',chapter:'',front:true,title:T('Notes','Conclusies'),run(){}},
+   {key:'day',group:'day',chapter:T('Day summary','Dagoverzicht'),title:T('Day','Dag'),run:(c,full)=>dayTable(c,full)},
+   {key:'bins',group:'bins',chapter:T('Day summary','Dagoverzicht'),title:T('Bin report','Bin report'),run:bins},
+   ...['Upwind','Downwind'].map(m=>({...both('dist',modeName(m),null,distribution)(m),chapter:T('Data distribution','Verdeling')})),
+   {key:'day-events',group:'race',chapter:races,title:T('Race events','Race-events'),skip:()=>D.L.list.some(e=>/^Race/.test(e.type))?'':'geen race-events',run:events},
+   ...(maps.length?maps:[{key:'race-all',group:'race',chapter:races,title:'Track',skip:gps,run:c=>track(c,[D.i0,D.i1])}]),
+   {key:'legs',group:'legs',chapter:races,title:T('Leg averages','Rakgemiddelden'),skip:()=>D.legs.length?'':'geen rakken in dit tijdvak',run:legs},
+   ...['Upwind','Downwind'].flatMap(m=>perf.map(f=>f(m))),
+   {key:'cal-bsp',group:'cal',chapter:cal,title:T('BSP, course and current','Snelheid, koers en stroom'),run:calBsp},
+   {key:'cal-awa',group:'cal',chapter:cal,title:T('AWA and MHU offset','AWA en MHU-offset'),skip:()=>SL.awaTable(all,0).some(Boolean)?'':'geen AWA aan de wind',run:calAwa},
+   {key:'cal-twd',group:'cal',chapter:cal,title:T('TWD, wand offset and upwash','TWD, windvaan en upwash'),run:calTwd}
+  ];
+ }
+ const GROUPS=[['notes','Conclusies vooraan'],['day','Dagoverzicht'],['bins','Bin report'],['dist','Verdelingen per boeg'],['race','Events en tracks per race'],['legs','Rakgemiddelden'],['targets','Ten opzichte van target'],['sails','Per zeil en crossover'],['modes','Hoge en lage mode'],['trim','Trim op target'],['xy','VMG% tegen helling, hoek en roer'],['cal','Kalibratie']],DEFAULT=GROUPS.map(g=>g[0]).filter(g=>g!=='xy');
  /* Only samples in the report window; phases keep the quality filter, seconds do not. */
  function scoped(full,racing){
   const reviews=S().reviews,keep=Uint8Array.from({length:full.n},(_,i)=>SL.sampleMatches(full,i,racing?{scope:'racing'}:{})&&SL.performanceAllowed({start:iT(i),end:iT(i+1)},reviews));
@@ -108,52 +166,94 @@ const DayReport=(()=>{
   const box=h('div',{class:'report day-capture',style:'position:absolute;left:-10000px;top:0;width:1040px;display:block'});document.body.append(box);
   try{
    s.analysisFilter={};s.selections.analysis=null;A.filt={sails:'',leg:'',tack:'',day:''};A.trend=undefined;A.view={z:1,x:0,y:0};root.setAttribute('data-theme','light');_css=null;
-   A.D=scoped(full,racing);return run(box,full);
+   all=scoped(full,false);A.D=racing?scoped(full,true):all;return run(box,full);
   }finally{
-   A.D=saved.D;A.filt=saved.filt;A.trend=saved.trend;A.view=saved.view;s.analysisFilter=saved.af;s.selections.analysis=saved.range;
+   all=null;A.D=saved.D;A.filt=saved.filt;A.trend=saved.trend;A.view=saved.view;s.analysisFilter=saved.af;s.selections.analysis=saved.range;
    if(saved.theme)root.setAttribute('data-theme',saved.theme);else root.removeAttribute('data-theme');_css=null;box.remove();
   }
  }
- const raced=()=>A.D.phases.some(p=>p.race);
- function make({racing,groups}){
-  const chosen=SECTIONS.filter(x=>groups.includes(x.group)),skipped=[];
-  const items=isolated(racing,(box,full)=>{
-   if(!A.D.phases.length)throw new Error(racing?'Geen fases binnen de races die aan de kwaliteitsfilters voldoen. Kies de hele sessie of pas de filters aan bij Fases.':'Geen fases die aan de kwaliteitsfilters voldoen. Pas ze aan bij Fases.');
-   const out=[];
-   for(const x of chosen){
-    const why=x.skip?.();if(why){skipped.push(x.title+' ('+why+')');continue;}
+ const raced=()=>A.D.phases.some(p=>p.race),boat=()=>WF.library.boats.find(b=>b.id===S().boatId);
+ /* The last earlier sailing day of this boat in the season, to compare the wind instruments with. */
+ function previousDay(){
+  const start=A.D.sum.t0,name=meta().boat,d=(A.S.days||[]).filter(d=>d.boat===name&&d.session!==S().id&&d.start<start-6*36e5).sort((a,b)=>b.start-a.start)[0];if(!d)return null;
+  const phases=SL.seasonPool({days:[d]}),mhu=phases.map(p=>p.v.MHU_offset).filter(fin).at(-1)??SL.manualSetting(d.recipe?.events?.events,'MHU_offset').at(-1)?.v;return {date:d.date,phases,mhu};
+ }
+ const options=()=>{const b=boat()?.reportSetup||{},d=S().dayReport||{},valid=(d.groups||b.groups||DEFAULT).filter(g=>GROUPS.some(x=>x[0]===g));return {racing:raced()&&d.racing!==false,groups:valid.length?valid:DEFAULT,lang:d.lang||b.lang||'en',author:d.author??b.author??'',firstRace:d.firstRace||1};};
+ const quality=()=>{const t=STUDIO.qualityText(S().phaseBuild?.quality);return lang==='nl'?t:t.replace('geen kwaliteitsfilter','no quality filter').replace(/\bBB\b/,'port').replace(/\bSB\b/,'starboard');};
+ function make(o){
+  o={...options(),...o};lang=o.lang;const skipped=[];
+  const items=isolated(o.racing,(box,full)=>{
+   if(!A.D.phases.length)throw new Error(o.racing?'Geen fases binnen de races die aan de kwaliteitsfilters voldoen. Kies de hele sessie of pas de filters aan bij Fases.':'Geen fases die aan de kwaliteitsfilters voldoen. Pas ze aan bij Fases.');
+   names=SL.reportRaces(A.D,A.events?.events,o.firstRace);
+   const drafts=SL.draftComments(A.D,{lang,calibration:all,events:A.events?.events||[],races:names.races,raceName,previous:previousDay()}),out=[],q=quality();
+   for(const x of sections().filter(x=>o.groups.includes(x.group))){
+    const why=x.skip?.();if(why){skipped.push([x.chapter,x.title].filter(Boolean).join(', ')+' ('+why+')');continue;}
     const section=h('section',{},h('h3',{},x.title));box.append(section);x.run(section,full);
-    out.push({...STUDIO.captureBlocks(section),day:x.key,dayRacing:racing,title:x.title,phases:A.D.phases.length,quality:STUDIO.qualityText(S().phaseBuild?.quality)});section.remove();
+    const draft=(drafts[x.key]||[]).join(x.key==='notes'?'\n':' ');
+    out.push({...STUDIO.captureBlocks(section),day:x.key,dayRacing:o.racing,lang,chapter:x.chapter,...(x.front?{front:true}:{}),title:x.title,phases:A.D.phases.length,quality:q,note:draft,draftText:draft,...(draft?{noteState:'draft'}:{})});section.remove();
    }
    return out;
   });
   return {items,skipped};
  }
+ /* A note someone wrote or checked always survives; an unchecked draft follows the new numbers. */
+ const ownNote=i=>i.noteState==='checked'||(!i.noteState&&!!(i.note||'').trim());
+ function merge(was,next){
+  const {history,...state}=was,out={...next,id:was.id,history:[...(history||[]),state].slice(-1)};
+  if(ownNote(was)){out.note=was.note;out.noteState='checked';}return out;
+ }
  function place(items){
-  const s=S(),old=(s.reportItems||[]).filter(i=>i.day),rest=(s.reportItems||[]).filter(i=>!i.day);
-  for(const item of items){const was=old.find(o=>o.day===item.day);if(was){const {history,...state}=was;Object.assign(item,{id:was.id,note:was.note,history:[...(history||[]),state].slice(-1)});}}
-  s.reportItems=[...items,...rest];
-  const m=meta(),date=dstr(A.D.sum.t0).slice(0,10);s.reportTitle||=[s.profile.name,date,m.desc].filter(Boolean).join(' · ');
+  const s=S(),old=(s.reportItems||[]).filter(i=>i.day),rest=(s.reportItems||[]).filter(i=>!i.day),used=new Set();
+  const next=items.map(item=>{const was=old.find(o=>o.day===item.day);if(!was)return item;used.add(was);return merge(was,item);});
+  // Sections that no longer exist or were switched off: their own text can still be brought back.
+  for(const o of old)if(!used.has(o)&&ownNote(o))(s.reportTrash||=[]).push(o);
+  s.reportItems=[...next,...rest];
+ }
+ const title=()=>{const s=S(),m=meta(),date=dstr(A.D.sum.t0).slice(0,10);return [s.profile.name,date,m.desc].filter(Boolean).join(' · ');};
+ function run(o){
+  const s=S(),b=boat(),{items,skipped}=make(o),conf={...options(),...o};place(items);s.dayReport={racing:conf.racing,groups:conf.groups,lang:conf.lang,author:conf.author,firstRace:conf.firstRace};s.reportTitle||=title();
+  if(b)b.reportSetup={lang:conf.lang,author:conf.author,groups:conf.groups};WF.touch();return {items,skipped};
+ }
+ /* The first time the report is opened it is already there. After that the user decides when it changes. */
+ const failed=new Set();
+ function auto(c){
+  const s=S(),key=s&&s.id+'|'+(s.analysisVersions?.at(-1)?.number||0);
+  if(!A.D||!STUDIO.current()||s.dayReport||s.reportItems?.length||s.reportTrash?.length||failed.has(key)||!A.D.phases.some(p=>WF.phaseMatches(p)))return false;
+  c.append(h('p',{role:'status'},'Dagrapport wordt gemaakt…'));failed.add(key);
+  setTimeout(()=>{if(S()!==s||A.tab!=='report')return failed.delete(key);try{run({});}catch(e){banner(e.message,true);}show('report');},30);return true;
  }
  function dialog(){
   const s=S();if(!A.D)return show('setup');
   if(!STUDIO.current())return STUDIO.openAnalysis('report',dialog);
-  const pref=s.dayReport||{},used=WF.library.boats.find(b=>b.id===s.boatId)?.dayReportGroups,groups=new Set(pref.groups||used||GROUPS.map(g=>g[0]));
-  let racing=raced()&&pref.racing!==false;const message=h('p',{role:'alert'});
-  const scope=sel('day-scope',['race','all'],racing?'race':'all',v=>{racing=v==='race';info();});scope.options[0].textContent='Alleen tijdens races';scope.options[1].textContent='Hele sessie';scope.options[0].disabled=!raced();
-  const counter=help('');function info(){const n=A.D.phases.filter(p=>WF.phaseMatches(p)&&(!racing||p.race)).length;counter.textContent=n+' fases · '+STUDIO.qualityText(s.phaseBuild?.quality);}info();
+  const o=options(),groups=new Set(o.groups),exists=s.reportItems?.some(i=>i.day),message=h('p',{role:'alert'});
+  const scope=sel('day-scope',['race','all'],o.racing?'race':'all',v=>{o.racing=v==='race';info();});scope.options[0].textContent='Alleen tijdens races';scope.options[1].textContent='Hele sessie';scope.options[0].disabled=!raced();
+  const language=sel('day-lang',['en','nl'],o.lang,v=>{o.lang=v;});language.options[0].textContent='Engels';language.options[1].textContent='Nederlands';
+  const author=h('input',{id:'day-author',value:o.author,oninput:e=>{o.author=e.target.value;}}),first=h('input',{id:'day-first-race',type:'number',min:1,max:99,value:o.firstRace,oninput:e=>{o.firstRace=Math.max(1,Math.min(99,Math.round(+e.target.value)||1));}});author.value=o.author;first.value=o.firstRace;
+  const counter=help('');function info(){const n=A.D.phases.filter(p=>WF.phaseMatches(p)&&(!o.racing||p.race)).length;counter.textContent=n+' fases · '+STUDIO.qualityText(s.phaseBuild?.quality);}info();
   const start=h('button',{type:'button',class:'primary',id:'day-report-make',onclick:()=>{
    start.disabled=true;message.textContent='Rapport wordt gemaakt…';
    setTimeout(()=>{try{
     const picked=GROUPS.map(g=>g[0]).filter(g=>groups.has(g));if(!picked.length)throw new Error('Kies minstens één onderdeel.');
-    const {items,skipped}=make({racing,groups:picked});place(items);s.dayReport={racing,groups:picked};
-    const boat=WF.library.boats.find(b=>b.id===s.boatId);if(boat)boat.dayReportGroups=picked;
-    WF.touch();d.remove();show('report');banner('Dagrapport gemaakt met '+items.length+' onderdelen.'+(skipped.length?' Overgeslagen: '+skipped.join('; ')+'.':''));
-   }catch(e){message.textContent=e.message;start.disabled=false;}},20);}},s.reportItems?.some(i=>i.day)?'Dagrapport vernieuwen':'Dagrapport maken');
-  const d=PrepDesk.dialog('Dagrapport',h('div',{},bar(field('Tijdvak',scope),counter),
+    const {items,skipped}=run({...o,groups:picked});d.remove();show('report');banner('Dagrapport gemaakt met '+items.length+' onderdelen.'+(skipped.length?' Overgeslagen: '+skipped.join('; ')+'.':''));
+   }catch(e){message.textContent=e.message;start.disabled=false;}},20);}},exists?'Dagrapport vernieuwen':'Dagrapport maken');
+  const d=PrepDesk.dialog('Dagrapport',h('div',{},bar(field('Tijdvak',scope),field('Taal van het rapport',language),field('Auteur',author),raced()?field('Eerste race is nummer',first):null),counter,
    h('fieldset',{class:'day-sections'},h('legend',{},'Onderdelen'),GROUPS.map(([k,t])=>h('label',{},h('input',{type:'checkbox',value:k,checked:groups.has(k),onchange:e=>e.target.checked?groups.add(k):groups.delete(k)}),' '+t))),
-   help(s.reportItems?.some(i=>i.day)?'Vernieuwen houdt je notities. Onderdelen die je zelf hebt toegevoegd blijven staan.':'Onderdelen die je zelf toevoegt komen na het dagrapport.'),bar(start),message));
+   help(exists?'Vernieuwen houdt de tekst die je hebt geschreven of goedgekeurd. Concepten die je nog niet hebt nagekeken volgen de nieuwe cijfers.':'De app schrijft bij elk onderdeel een concepttekst die je nakijkt.'),bar(start),message));
  }
- function refresh(item){const x=SECTIONS.find(q=>q.key===item.day);if(!x)throw new Error('Dit onderdeel bestaat niet meer.');const {items,skipped}=make({racing:item.dayRacing,groups:[x.group]}),next=items.find(i=>i.day===item.day);if(!next)throw new Error(skipped[0]||'Geen gegevens voor dit onderdeel.');return next;}
- return {dialog,make,refresh,place,SECTIONS,GROUPS};
+ function refresh(item){
+  const o={...options(),racing:item.dayRacing},found=isolated(o.racing,()=>{lang=o.lang;names=SL.reportRaces(A.D,A.events?.events,o.firstRace);return sections().find(q=>q.key===item.day);});
+  if(!found)throw new Error('Dit onderdeel bestaat niet meer. Maak het dagrapport opnieuw.');
+  const {items,skipped}=make({...o,groups:[found.group]}),next=items.find(i=>i.day===item.day);if(!next)throw new Error(skipped[0]||'Geen gegevens voor dit onderdeel.');return merge(item,next);
+ }
+ /* What the cover, the page and the Word file all show. */
+ function cover(){
+  const s=S(),o=options(),m=A.events?.meta||{},en=o.lang!=='nl',n=A.D?SL.reportRaces(A.D,A.events?.events,o.firstRace).races.length:0;
+  const title=s.reportTitle||s.name,date=A.D?dstr(A.D.sum.t0).slice(0,10):'';
+  return {title,lines:[[m.desc,place_(m)].filter(t=>t&&!title.includes(t)).join(' · '),[date&&!title.includes(date)?date:'',n?n+(en?n===1?' race':' races':n===1?' race':' races'):''].filter(Boolean).join(' · '),o.author],author:o.author,contents:en?'Contents':'Inhoud',draftLabel:en?'Draft, not checked:':'Concept, niet nagekeken:',other:en?'Added graphs':'Toegevoegde grafieken'};
+ }
+ function word(){
+  const s=S(),c=cover(),items=s.reportItems.map(i=>({front:i.front,chapter:i.chapter||c.other,title:i.title,blocks:i.blocks,note:String(i.note||'').split('\n').map(t=>t.trim()).filter(Boolean),draft:i.noteState==='draft'}));
+  return SL.docx({...c,items});
+ }
+ return {dialog,make,run,auto,refresh,merge,place,cover,word,GROUPS};
 })();

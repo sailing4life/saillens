@@ -1,0 +1,51 @@
+/* A Word file from report blocks, so the report can be finished in Word like before. Plain OOXML in an uncompressed zip. */
+Object.assign(SL,(()=>{
+ const enc={encode:t=>new TextEncoder().encode(t)},esc=s=>String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const TABLE=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n>>>0;});
+ const crc=b=>{let c=0xffffffff;for(const x of b)c=TABLE[(c^x)&255]^c>>>8;return (c^0xffffffff)>>>0;};
+ function zip(files){
+  const parts=[],dir=[];let at=0;const push=b=>{parts.push(b);at+=b.length;};
+  const head=(sig,n)=>{const b=new Uint8Array(n),v=new DataView(b.buffer);v.setUint32(0,sig,true);return [b,v];};
+  for(const [name,data] of files){
+   const nm=enc.encode(name),sum=crc(data),pos=at,[b,v]=head(0x04034b50,30);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,0x21,true);v.setUint32(14,sum,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,nm.length,true);push(b);push(nm);push(data);
+   const [c,w]=head(0x02014b50,46);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint16(14,0x21,true);w.setUint32(16,sum,true);w.setUint32(20,data.length,true);w.setUint32(24,data.length,true);w.setUint16(28,nm.length,true);w.setUint32(42,pos,true);dir.push(c,nm);
+  }
+  const start=at;for(const d of dir)push(d);const [e,v]=head(0x06054b50,22);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,at-start,true);v.setUint32(16,start,true);push(e);
+  const out=new Uint8Array(at);let o=0;for(const p of parts){out.set(p,o);o+=p.length;}return out;
+ }
+ const run=(t,p='')=>`<w:r>${p?`<w:rPr>${p}</w:rPr>`:''}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`,para=(t,style,p='',pp='')=>`<w:p><w:pPr>${style?`<w:pStyle w:val="${style}"/>`:''}${pp}</w:pPr>${t===''?'':run(t,p)}</w:p>`;
+ /* Colours in the report are rgba over white; Word cells need one solid colour. */
+ function solid(c){const hex=/^#([0-9a-f]{6})$/i.exec(c||'');if(hex)return hex[1].toUpperCase();const m=/^rgba?\(([^)]+)\)$/i.exec(c||'');if(!m)return '';const [r,g,b,a=1]=m[1].split(/[\s,/]+/).filter(Boolean).map(Number);return a?[r,g,b].map(x=>Math.round(x*a+255*(1-a)).toString(16).padStart(2,'0')).join('').toUpperCase():'';}
+ function table(b){
+  const cols=Math.max(...b.rows.map(r=>r.length)),size=cols>14?11:cols>9?13:cols>6?15:17,line=['top','left','bottom','right','insideH','insideV'].map(x=>`<w:${x} w:val="single" w:sz="4" w:space="0" w:color="D5DBE1"/>`).join('');
+  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${line}</w:tblBorders><w:tblCellMar><w:left w:w="50" w:type="dxa"/><w:right w:w="50" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9600/cols)}"/>`.repeat(cols)}</w:tblGrid>`+b.rows.map((r,y)=>`<w:tr><w:trPr><w:cantSplit/>${y?'':'<w:tblHeader/>'}</w:trPr>`+Array.from({length:cols},(_,x)=>{const [bg,bold]=String(b.styles?.[y]?.[x]||'').split('|'),fill=y?solid(bg):'E9EEF3';return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9600/cols)}" w:type="dxa"/>${fill?`<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`:''}</w:tcPr><w:p><w:pPr><w:spacing w:before="20" w:after="20"/>${x&&b.num?'<w:jc w:val="right"/>':''}</w:pPr>${run(r[x]??'',(bold||!y?'<w:b/>':'')+`<w:sz w:val="${size}"/>`)}</w:p></w:tc>`;}).join('')+'</w:tr>').join('')+'</w:tbl>'+para('','','','<w:spacing w:after="60"/>');
+ }
+ const bytes=src=>Uint8Array.from(atob(src.split(',')[1]),c=>c.charCodeAt(0));
+ function pixels(b,type){const v=new DataView(b.buffer,b.byteOffset);if(type==='png')return [v.getUint32(16),v.getUint32(20)];for(let i=2;i<b.length-9;){const m=b[i+1];if(m>=0xc0&&m<=0xc3)return [v.getUint16(i+7),v.getUint16(i+5)];i+=2+v.getUint16(i+2);}return [4,3];}
+ /* doc: {title, lines[], contents, author, draftLabel, items:[{chapter,title,blocks,note:[],draft}]} */
+ function docx(doc){
+  const media=[],body=[];let chapter=null;
+  const image=src=>{const type=/^data:image\/png/.test(src)?'png':'jpeg',data=bytes(src),[w,h]=pixels(data,type),n=media.length+1;media.push([type,data]);let cx=6120000,cy=Math.round(cx*h/w);const max=7900000;if(cy>max){cx=Math.round(cx*max/cy);cy=max;}
+   return `<w:p><w:pPr><w:spacing w:after="60"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Graph ${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="Graph ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;};
+  const notes=i=>i.note.map((t,k)=>`<w:p><w:pPr><w:pStyle w:val="Comment"/></w:pPr>${i.draft&&!k?run(doc.draftLabel+' ','<w:b/><w:color w:val="B45309"/>'):''}${run(t)}</w:p>`).join('');
+  body.push(para(doc.title,'Title'),...doc.lines.filter(Boolean).map(t=>para(t,'Subtitle')));
+  const front=doc.items.filter(i=>i.front),rest=doc.items.filter(i=>!i.front);
+  body.push(para(doc.contents,'Heading3'));let last=null;const toc=[];for(const i of rest){if(i.chapter!==last){toc.push([1,i.chapter]);last=i.chapter;}toc.push([2,i.title]);}
+  body.push(...toc.map(([n,t],k)=>`<w:p><w:pPr><w:pStyle w:val="TOC${n}"/></w:pPr>${k?'':'<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'}${run(t)}${k===toc.length-1?'<w:r><w:fldChar w:fldCharType="end"/></w:r>':''}</w:p>`));
+  const block=b=>b.type==='image'?(/^data:image\/(png|jpeg);base64,/.test(b.src||'')?image(b.src):''):b.type==='table'?(b.rows?.length?table(b):''):para(b.text||'',b.type==='heading'?'Heading3':'Caption');
+  for(const i of front)body.push(para(i.title,'Heading3'),notes(i),...i.blocks.map(block));
+  for(const i of rest){if(i.chapter!==chapter){chapter=i.chapter;body.push(para(chapter,'Heading1','','<w:pageBreakBefore/>'));}body.push(para(i.title,'Heading2'),...i.blocks.map(block),notes(i));}
+  const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"',X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const style=(id,name,size,extra='',p='')=>`<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>${p}</w:pPr><w:rPr>${extra}<w:sz w:val="${size}"/></w:rPr></w:style>`,keep='<w:keepNext/>';
+  const styles=X+`<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>`+
+   style('Title','Title',52,'<w:b/>','<w:spacing w:before="600" w:after="160"/>')+style('Subtitle','Subtitle',26,'<w:color w:val="526274"/>')+style('Heading1','heading 1',34,'<w:b/><w:color w:val="12283E"/>',keep+'<w:spacing w:after="120"/><w:outlineLvl w:val="0"/>')+style('Heading2','heading 2',26,'<w:b/><w:color w:val="12283E"/>',keep+'<w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/>')+style('Heading3','heading 3',22,'<w:b/>',keep+'<w:spacing w:before="140" w:after="60"/><w:outlineLvl w:val="2"/>')+
+   style('Comment','Report comment',22,'','<w:spacing w:before="40" w:after="60"/>')+style('Caption','caption',17,'<w:color w:val="526274"/>')+style('TOC1','toc 1',21,'<w:b/>','<w:spacing w:before="60" w:after="20"/>')+style('TOC2','toc 2',20,'','<w:spacing w:after="10"/><w:ind w:left="300"/>')+'</w:styles>';
+  const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships/',rels=list=>X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id,t,target])=>`<Relationship Id="${id}" Type="${R+t}" Target="${target}"/>`).join('')}</Relationships>`,T='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  const text=[['[Content_Types].xml',X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${T}styles+xml"/><Override PartName="/word/footer1.xml" ContentType="${T}footer+xml"/></Types>`],
+   ['_rels/.rels',rels([['r1','officeDocument','word/document.xml']])],['word/_rels/document.xml.rels',rels([['r1','styles','styles.xml'],['r2','footer','footer1.xml'],...media.map(([t],i)=>['img'+(i+1),'image','media/image'+(i+1)+'.'+t])])],['word/styles.xml',styles],
+   ['word/footer1.xml',X+`<w:ftr ${NS}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="9638"/></w:tabs></w:pPr>${run(doc.author||'','<w:sz w:val="18"/>')}<w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`],
+   ['word/document.xml',X+`<w:document ${NS}><w:body>${body.join('')}<w:sectPr><w:footerReference w:type="default" r:id="r2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1134" w:bottom="900" w:left="1134" w:header="500" w:footer="450" w:gutter="0"/></w:sectPr></w:body></w:document>`]];
+  return zip([...text.map(([n,t])=>[n,enc.encode(t)]),...media.map(([t,d],i)=>['word/media/image'+(i+1)+'.'+t,d])]);
+ }
+ return {docx};
+})());

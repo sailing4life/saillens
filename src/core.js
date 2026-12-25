@@ -510,7 +510,7 @@ function process(raw, opt) {
        the turn than before it: bearing away to a mark would otherwise count as distance won. */
     const rec = fileTurn(i, type);
     const TB = rec?.valid ? rec.before : 20, TA = rec?.valid ? rec.after : 46, AV = rec?.valid ? rec.avg : 30, wB = i - TB - AV, wA = i + TA;
-    m.before = TB; m.after = TA;
+    m.before = TB; m.after = TA; m.avg = AV;
     if (rec) { m.fromFile = true; if (!rec.valid) { m.excluded = rec.why; return turnRate(m); } }
     else {
       m.excluded = turnExcluded(i, type, wB, i - TB, wA - AV, wA);

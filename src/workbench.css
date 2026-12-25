@@ -182,3 +182,22 @@
  #season-count{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
  .season-polar{max-width:760px}
  #t-season tr.click{cursor:pointer}
+
+/* Report: the text someone still has to check stands out, the tools per section do not. */
+.report-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:4;background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:7px 12px;max-width:1150px;width:100%;margin-inline:auto}
+.report-check span{flex:1;min-width:200px}
+.report-stale{width:100%;margin-inline:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1150px}.report-stale span{flex:1}
+.report-cover p{margin:4px 0 0}
+.report-chapter{border-bottom:2px solid var(--ink);padding-bottom:4px;margin:26px 0 0;font-size:20px}
+.studio-report-item h3{margin:0;font-size:16px}
+.report-chapter+.studio-report-item{border-top:0;padding-top:4px}
+.report-note{white-space:pre-line;font-size:15px;line-height:1.5;max-width:75ch}
+.draft-mark{color:#b45309;font-weight:600}
+.report-note-edit{border-left:3px solid var(--line);padding-left:12px;max-width:80ch}
+.is-draft .report-note-edit{border-left-color:#d97706}
+.report-note-edit .note{font:inherit;font-size:15px;line-height:1.5;border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+.report-note-actions{display:flex;align-items:center;gap:8px;margin-top:6px}
+.draft-tag{font-size:12px;color:var(--muted);margin-right:auto}.draft-tag.open{color:#b45309;font-weight:600}
+.report-tools summary{font-size:12px;color:var(--muted);cursor:pointer;width:max-content}
+@media screen{.studio-report-item .report-note{display:none}}
+@media print{.studio-report-item .report-note:not([hidden]){display:block}.report-chapter{break-before:page}.report-cover{margin-bottom:20px}.studio-report-item h3{break-after:avoid}.studio-report-item{break-inside:auto}.report-image{break-inside:avoid}}

@@ -8,12 +8,14 @@ Object.assign(SL,(()=>{
  const OPT={band:2,runMs:120000,gapMs:60000,top:1/3,minRuns:3,prior:.5};
  const vmgOf=(twa,bsp)=>Math.abs(bsp*Math.cos(twa*D2R));
  const targetOf=(P,mode,w)=>{const t=mode==='Upwind'?P.up(w):P.dn(w);return {twa:t.twa,bsp:t.bsp,vmg:vmgOf(t.twa,t.bsp)};};
+ /* Not every log has a forestay sensor. */
+ const known=(a,k)=>{const v=a.map(x=>x[k]).filter(fin);return v.length?mean(v):NaN;};
  function runs(phases,P,mode,o){
   const list=[];
   for(const p of phases){
    if(p.mode!==mode)continue;const w=p.v.TWS,twa=Math.abs(p.v.TWA),bsp=p.v.BSP;
    if(!fin(w)||!fin(twa)||!fin(bsp)||!(w>0)||!(bsp>0))continue;const t=targetOf(P,mode,w);if(!(t.vmg>0))continue;
-   list.push({day:String(p.sessionId??p.day??''),tack:p.tack,t:p.t??0,ms:(p.dur||30)*1000,w,ratio:vmgOf(twa,bsp)/t.vmg,da:twa-t.twa,heel:Math.abs(p.v.Heel)});
+   list.push({day:String(p.sessionId??p.day??''),tack:p.tack,t:p.t??0,ms:(p.dur||30)*1000,w,ratio:vmgOf(twa,bsp)/t.vmg,da:twa-t.twa,heel:Math.abs(p.v.Heel),forestay:p.v.Forestay});
   }
   list.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:a.t-b.t);
   const out=[];let cur=null;
@@ -21,7 +23,7 @@ Object.assign(SL,(()=>{
    if(!cur||cur.day!==p.day||cur.tack!==p.tack||p.t-cur.end>o.gapMs||p.t+p.ms-cur.t>o.runMs+p.ms/2)out.push(cur={day:p.day,tack:p.tack,t:p.t,all:[]});
    cur.all.push(p);cur.end=p.t+p.ms;
   }
-  return out.map(r=>({day:r.day,tack:r.tack,n:r.all.length,...Object.fromEntries(['w','ratio','da','heel'].map(k=>[k,mean(r.all.map(p=>p[k]))]))}));
+  return out.map(r=>({day:r.day,tack:r.tack,n:r.all.length,...Object.fromEntries(['w','ratio','da','heel'].map(k=>[k,mean(r.all.map(p=>p[k]))])),forestay:known(r.all,'forestay')}));
  }
  /* One day at one wind speed: the best third of the runs on each tack. */
  function dayLevel(rs,w,o){
@@ -29,12 +31,12 @@ Object.assign(SL,(()=>{
   for(const tack of ['Port','Stbd']){
    const g=near.filter(r=>r.tack===tack);if(g.length<o.minRuns)continue;
    const top=g.sort((a,b)=>b.ratio-a.ratio).slice(0,Math.max(2,Math.round(g.length*o.top)));
-   sides.push({tack,ratio:mean(top.map(r=>r.ratio)),da:mean(top.map(r=>r.da)),heel:mean(top.map(r=>r.heel))});
+   sides.push({tack,ratio:mean(top.map(r=>r.ratio)),da:mean(top.map(r=>r.da)),heel:mean(top.map(r=>r.heel)),forestay:known(top,'forestay')});
   }
   if(!sides.length)return null;
   // Runs close to this wind speed say more about it than runs at the edge of the band.
   const weight=Math.min(1,near.reduce((n,r)=>n+1-Math.abs(r.w-w)/(o.band+1),0)/6);
-  return {ratio:mean(sides.map(s=>s.ratio)),da:mean(sides.map(s=>s.da)),heel:mean(sides.map(s=>s.heel)),weight,runs:near.length,phases:near.reduce((n,r)=>n+r.n,0),
+  return {ratio:mean(sides.map(s=>s.ratio)),da:mean(sides.map(s=>s.da)),heel:mean(sides.map(s=>s.heel)),forestay:known(sides,'forestay'),weight,runs:near.length,phases:near.reduce((n,r)=>n+r.n,0),
    both:sides.length===2,gap:sides.length===2?sides[0].da-sides[1].da:NaN};
  }
  function targetAdvice(phases,P,opt){
@@ -51,7 +53,7 @@ Object.assign(SL,(()=>{
     const trust=sum/(sum+o.prior),gaps=ds.filter(d=>fin(d.gap)).map(d=>d.gap);
     row.sailed={twa:now.twa+avg('da'),vmg:now.vmg*avg('ratio')};row.sailed.bsp=row.sailed.vmg/Math.abs(Math.cos(row.sailed.twa*D2R));
     row.twa=now.twa+trust*avg('da');row.vmg=now.vmg*(1+trust*(avg('ratio')-1));row.trust=trust;
-    row.sdPct=spread('ratio')*100;row.sdTwa=spread('da');row.heel=avg('heel');row.tackGap=gaps.length?mean(gaps):NaN;
+    row.sdPct=spread('ratio')*100;row.sdTwa=spread('da');row.heel=avg('heel');row.forestay=known(ds,'forestay');row.tackGap=gaps.length?mean(gaps):NaN;
     row.days=ds.length;row.runs=ds.reduce((n,d)=>n+d.runs,0);row.phases=ds.reduce((n,d)=>n+d.phases,0);
     row.level=ds.length>=4&&ds.filter(d=>d.both).length>=3&&row.sdPct<=6&&row.sdTwa<=4?'good':ds.length>=2&&row.sdPct<=9&&row.sdTwa<=5?'fair':'thin';
     row.points=ds.map(d=>({day:d.day,twa:now.twa+d.da,vmg:now.vmg*d.ratio}));
