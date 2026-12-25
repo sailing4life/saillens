@@ -288,29 +288,37 @@ const WF = (() => {
       const staged = snapshot(); let duplicates = 0;
       if (staged.demo && items.some(x => x.kind === 'log')) throw new Error('Maak een nieuwe sessie voor je eigen log. Deze sessie bevat voorbeelddata.');
       const logParts = staged.raw ? [staged.raw] : [];
+      // The log decides which clock the events follow, so read it first.
+      items.sort((a, b) => (b.kind === 'log') - (a.kind === 'log'));
+      let merged, clockSet = false, clockMoved = 0;
+      const allLogs = () => merged ||= logParts.length ? SL.mergeLogs(logParts) : null;
       for (const item of items) {
         if (staged.sources.some(x => x.hash === item.hash)) { duplicates++; continue; }
         const source = { ...item, size: new TextEncoder().encode(item.text).length };
         if (item.kind === 'log') { const r = SL.parseLog(item.text); logParts.push(r); source.start = r.t0; source.end = r.t0 + r.n * 1000; source.channels = Object.keys(r.ch); }
         else if (item.kind === 'ev') { const ev = SL.parseEvents(item.text); ev.sails = SL.parseSailList(item.text); ev.xml = item.text;
+          const logOff = SL.eventLogOffset(allLogs(), ev); clockMoved = ev.logOff - logOff;
           if (staged.sources.some(x=>x.kind==='ev') && staged.events && (staged.events.evOff !== ev.evOff || staged.events.logOff !== ev.logOff)) throw new Error('Eventbestanden hebben verschillende klokinstellingen. Importeer ze als aparte sessies.');
           if (staged.events) {
             // Manually placed events may precede the first import with a declared UTC offset.
             const old=staged.events;
-            const prior=staged.raw?SL.logOffset(staged.raw,staged.cfg):(old.logOff||0);
-            const next=staged.raw?SL.logOffset(staged.raw,{...staged.cfg,logOff:ev.logOff}):ev.logOff;
+            const prior=staged.raw?SL.logOffset(staged.raw,staged.cfg):((clockSet?staged.cfg.logOff:old.logOff)||0);
+            const next=staged.raw?SL.logOffset(staged.raw,{...staged.cfg,logOff}):logOff;
             const shift=(ev.evOff-(old.evOff||0)+prior-next)*36e5;
             const existing=old.events.map(e=>({...e,tl:e.tl+shift})), key=e=>JSON.stringify([e.tl,e.type,e.attr,e.comments]), counts=new Map();
             for(const e of existing)counts.set(key(e),(counts.get(key(e))||0)+1);
             for(const e of ev.events){const k=key(e);if(counts.get(k))counts.set(k,counts.get(k)-1);else existing.push(e);}
             ev.events=existing.sort((a,b)=>a.tl-b.tl);ev.sails=[...new Map([...staged.events.sails||[],...ev.sails].map(s=>[s.name,s])).values()]; }
-          staged.eventUndo=[];staged.events = ev; staged.cfg.evOff = ev.evOff; staged.cfg.logOff = ev.logOff;
+          staged.eventUndo=[];staged.events = ev; staged.cfg.evOff = ev.evOff; staged.cfg.logOff = logOff; clockSet = true;
         } else if (item.kind === 'polar') staged.polar = { rows: SL.parsePolar(item.text), src: 'file' };
         else if (item.kind === 'chart') staged.chart = SL.parseSailChart(item.text, item.name);
         else if (item.kind === 'calib') { staged.draft = validateCalib(JSON.parse(item.text)); }
         staged.files[item.kind] = item.name; staged.sources.push(source);
       }
-      if (logParts.length) staged.raw = SL.mergeLogs(logParts);
+      if (!clockSet && !staged.raw && logParts.length && staged.events?.xml) {
+        const stated = staged.cfg.logOff || 0; staged.cfg.logOff = SL.eventLogOffset(allLogs(), staged.events, staged.cfg); clockMoved = stated - staged.cfg.logOff;
+      }
+      if (logParts.length) staged.raw = allLogs();
       if (staged.raw && staged.name === defaultName(staged.created)) staged.name = (staged.events?.events.some(e => /RaceStartGun/.test(e.type)) ? 'Wedstrijd ' : 'Training ') + dayText(staged.raw.t0, 'UTC');
       if (staged.raw) { staged.cfg.logOff = SL.logOffset(staged.raw, staged.cfg); staged.cfg.dispOff = (staged.cfg.evOff || 0) - staged.cfg.logOff; }
       const D = process(staged);
@@ -324,7 +332,7 @@ const WF = (() => {
         staged.profile.sails=SL.copy(b.sails);
       }
       adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log')?'replay':D && items.some(x=>x.kind==='ev')?'events':'setup');
-      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.`);
+      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
     } catch (e) { banner(e.message, true); }
   }
   async function exportProject() {

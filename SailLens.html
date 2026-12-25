@@ -1059,8 +1059,8 @@ function parseLog(text, nativeWindow) {
   for (const r of records()) { diagnostics.rows++; if (!fin(r.t)) { diagnostics.invalidTimes++; continue; } const stamp = String(r.stamp).trim(); if (utcTime(stamp)) bases.add('utc'); else { bases.add('floating'); if (!/^\d+(\.\d+)?$/.test(stamp)) written = true; } if (/^\d(\.\d{1,8})?e/i.test(stamp)) rounded++; if (r.t < previous) diagnostics.outOfOrder++; previous = r.t; lo = Math.min(lo, r.t); hi = Math.max(hi, r.t); }
   if (!fin(lo)) throw new Error('No timestamped rows found in the log file.');
   if (rounded > diagnostics.rows / 2) throw new Error('De tijden in dit bestand zijn afgerond, waarschijnlijk doordat het in Excel is opgeslagen. Gebruik het originele log.');
-  // Expedition writes day numbers and Windows file times in the same log after a restart; both are UTC. A written-out local time is not.
-  if (bases.size > 1 && !written) bases.delete('floating');
+  // Expedition writes day numbers and Windows file times in the same log after a restart. Both follow the one clock the event file states for the log.
+  if (bases.size > 1 && !written) bases.delete('utc');
   if (bases.size > 1) throw new Error('Mixed UTC and timezone-free timestamps. Use one time convention per log.');
   const t0 = Math.floor(lo / 1000) * 1000, n = Math.floor((hi - t0) / 1000) + 1;
   if (n > 7 * 86400) throw new Error('Log spans more than seven days. Check timestamps or split it into sessions.');
@@ -1128,6 +1128,26 @@ function fileTurns(ev) {
     return m;
   });
   return out;
+}
+/* RaceReplay does not always state the log clock, and the event clock it does state can be wrong. The turns stored in the event
+   file show which clock fits: at each of them the wind changes side in the log. Returns the log offset to use; the stated one
+   stays unless it clearly fails and exactly one other clock clearly fits. */
+function eventLogOffset(raw, ev, cfg = ev) {
+  const stated = cfg.logOff || 0, TWA = raw?.ch.TWA; if (!TWA || raw.timeBasis === 'utc') return stated;
+  // Rejected turns are often a sign change while drifting, so judge on the valid ones.
+  const all = fileTurns(ev), valid = all.filter(t => t.valid), turns = valid.length >= 5 ? valid : all;
+  const side = (a, b) => { let s = 0; for (let k = Math.max(0, a); k < Math.min(raw.n, b); k++) if (fin(TWA[k])) s += TWA[k] >= 0 ? 1 : -1; return Math.sign(s); };
+  function fit(off) {
+    let seen = 0, hits = 0;
+    for (const t of turns) {
+      const i = Math.round((t.tl + (off - (cfg.evOff || 0)) * 36e5 - raw.t0) / 1000), a = side(i - 15, i - 5), b = side(i + 6, i + 16);
+      if (a && b) { seen++; if (a !== b) hits++; }
+    }
+    return { off, seen, hits, share: seen ? hits / seen : 0 };
+  }
+  const now = fit(stated); if (turns.length < 5 || (now.seen >= 5 && now.share >= .4)) return stated;
+  const good = []; for (let d = -14; d <= 14; d += .5) if (d) { const f = fit(stated + d); if (f.hits >= 5 && f.share >= .6 && f.seen >= turns.length / 2 && Math.abs(f.off) <= 24) good.push(f); }
+  return good.length === 1 ? good[0].off : stated;
 }
 function sailLabel(attr) { const p = attr.split(';').map(s => s.trim()); const hs = [p[3], p[1], p[2]].filter(Boolean); return hs.length ? (/\(\d+\)$/.test(p[0]) ? p[0]+'/' : '') + hs.join('/') : (p[0] ? p[0] + ' only' : 'None'); }
 
@@ -1783,7 +1803,7 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, offsetMark, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { eventLogOffset, replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, offsetMark, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
 
@@ -5470,7 +5490,8 @@ async function addDays(files) {
   if (!logs.length) { banner('Er zit geen logbestand bij de gekozen bestanden.', true); return; }
   let added = 0, noEv = 0; const out = [];
   for (const lg of logs) { const mid = lg.raw.t0 + lg.raw.n * 500, ev = evs.find(e => e.meta.date && new Date(mid + (e.evOff - e.logOff) * 36e5).toISOString().slice(0, 10) === e.meta.date) || null; if (!ev) noEv++;
-    const cfg = { ...A.cfg, tStart: null, tEnd: null, evOff: ev ? ev.evOff : A.cfg.evOff, logOff: ev ? ev.logOff : A.cfg.logOff, dispOff: ev ? ev.evOff - ev.logOff : A.cfg.dispOff };
+    const logOff = ev ? SL.eventLogOffset(lg.raw, ev) : A.cfg.logOff;
+    const cfg = { ...A.cfg, tStart: null, tEnd: null, evOff: ev ? ev.evOff : A.cfg.evOff, logOff, dispOff: ev ? ev.evOff - logOff : A.cfg.dispOff };
     try { const D = SL.analyse(lg.raw, { events: ev, polar, cfg, calib: A.calib }), r = calAll(D.phases, D.magVar), m = (ev && ev.meta) || {};
       const rec = SL.dayRecord(D, { ...m, boat: m.boat || A.cfg.boat || 'Boat' }, { polar: pname || (D.polarSrc === 'log' ? 'Expedition targets' : D.polarSrc), cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
       SL.seasonMerge(A.S, [rec]); added++; out.push(`${rec.date} (${rec.phases.length} fases${ev ? '' : ', geen eventbestand'})`); } catch (e) { bad.push(lg.name + ' (' + e.message + ')'); } }
@@ -6037,29 +6058,37 @@ const WF = (() => {
       const staged = snapshot(); let duplicates = 0;
       if (staged.demo && items.some(x => x.kind === 'log')) throw new Error('Maak een nieuwe sessie voor je eigen log. Deze sessie bevat voorbeelddata.');
       const logParts = staged.raw ? [staged.raw] : [];
+      // The log decides which clock the events follow, so read it first.
+      items.sort((a, b) => (b.kind === 'log') - (a.kind === 'log'));
+      let merged, clockSet = false, clockMoved = 0;
+      const allLogs = () => merged ||= logParts.length ? SL.mergeLogs(logParts) : null;
       for (const item of items) {
         if (staged.sources.some(x => x.hash === item.hash)) { duplicates++; continue; }
         const source = { ...item, size: new TextEncoder().encode(item.text).length };
         if (item.kind === 'log') { const r = SL.parseLog(item.text); logParts.push(r); source.start = r.t0; source.end = r.t0 + r.n * 1000; source.channels = Object.keys(r.ch); }
         else if (item.kind === 'ev') { const ev = SL.parseEvents(item.text); ev.sails = SL.parseSailList(item.text); ev.xml = item.text;
+          const logOff = SL.eventLogOffset(allLogs(), ev); clockMoved = ev.logOff - logOff;
           if (staged.sources.some(x=>x.kind==='ev') && staged.events && (staged.events.evOff !== ev.evOff || staged.events.logOff !== ev.logOff)) throw new Error('Eventbestanden hebben verschillende klokinstellingen. Importeer ze als aparte sessies.');
           if (staged.events) {
             // Manually placed events may precede the first import with a declared UTC offset.
             const old=staged.events;
-            const prior=staged.raw?SL.logOffset(staged.raw,staged.cfg):(old.logOff||0);
-            const next=staged.raw?SL.logOffset(staged.raw,{...staged.cfg,logOff:ev.logOff}):ev.logOff;
+            const prior=staged.raw?SL.logOffset(staged.raw,staged.cfg):((clockSet?staged.cfg.logOff:old.logOff)||0);
+            const next=staged.raw?SL.logOffset(staged.raw,{...staged.cfg,logOff}):logOff;
             const shift=(ev.evOff-(old.evOff||0)+prior-next)*36e5;
             const existing=old.events.map(e=>({...e,tl:e.tl+shift})), key=e=>JSON.stringify([e.tl,e.type,e.attr,e.comments]), counts=new Map();
             for(const e of existing)counts.set(key(e),(counts.get(key(e))||0)+1);
             for(const e of ev.events){const k=key(e);if(counts.get(k))counts.set(k,counts.get(k)-1);else existing.push(e);}
             ev.events=existing.sort((a,b)=>a.tl-b.tl);ev.sails=[...new Map([...staged.events.sails||[],...ev.sails].map(s=>[s.name,s])).values()]; }
-          staged.eventUndo=[];staged.events = ev; staged.cfg.evOff = ev.evOff; staged.cfg.logOff = ev.logOff;
+          staged.eventUndo=[];staged.events = ev; staged.cfg.evOff = ev.evOff; staged.cfg.logOff = logOff; clockSet = true;
         } else if (item.kind === 'polar') staged.polar = { rows: SL.parsePolar(item.text), src: 'file' };
         else if (item.kind === 'chart') staged.chart = SL.parseSailChart(item.text, item.name);
         else if (item.kind === 'calib') { staged.draft = validateCalib(JSON.parse(item.text)); }
         staged.files[item.kind] = item.name; staged.sources.push(source);
       }
-      if (logParts.length) staged.raw = SL.mergeLogs(logParts);
+      if (!clockSet && !staged.raw && logParts.length && staged.events?.xml) {
+        const stated = staged.cfg.logOff || 0; staged.cfg.logOff = SL.eventLogOffset(allLogs(), staged.events, staged.cfg); clockMoved = stated - staged.cfg.logOff;
+      }
+      if (logParts.length) staged.raw = allLogs();
       if (staged.raw && staged.name === defaultName(staged.created)) staged.name = (staged.events?.events.some(e => /RaceStartGun/.test(e.type)) ? 'Wedstrijd ' : 'Training ') + dayText(staged.raw.t0, 'UTC');
       if (staged.raw) { staged.cfg.logOff = SL.logOffset(staged.raw, staged.cfg); staged.cfg.dispOff = (staged.cfg.evOff || 0) - staged.cfg.logOff; }
       const D = process(staged);
@@ -6073,7 +6102,7 @@ const WF = (() => {
         staged.profile.sails=SL.copy(b.sails);
       }
       adopt(staged, D); touch(); await persist(); show(D && items.some(x=>x.kind==='log')?'replay':D && items.some(x=>x.kind==='ev')?'events':'setup');
-      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.`);
+      banner(`${items.length - duplicates} bestand(en) toegevoegd${duplicates ? '; ' + duplicates + ' duplicaten overgeslagen' : ''}.${clockMoved ? ` De klok in het eventbestand klopt niet met het log: de events zijn ${String(Math.abs(clockMoved)).replace('.', ',')} uur ${clockMoved < 0 ? 'later' : 'eerder'} gezet, zodat de draaien uit RaceReplay samenvallen met het log. Aanpassen kan bij Gegevens.` : ''}`);
     } catch (e) { banner(e.message, true); }
   }
   async function exportProject() {

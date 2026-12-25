@@ -114,8 +114,8 @@ function parseLog(text, nativeWindow) {
   for (const r of records()) { diagnostics.rows++; if (!fin(r.t)) { diagnostics.invalidTimes++; continue; } const stamp = String(r.stamp).trim(); if (utcTime(stamp)) bases.add('utc'); else { bases.add('floating'); if (!/^\d+(\.\d+)?$/.test(stamp)) written = true; } if (/^\d(\.\d{1,8})?e/i.test(stamp)) rounded++; if (r.t < previous) diagnostics.outOfOrder++; previous = r.t; lo = Math.min(lo, r.t); hi = Math.max(hi, r.t); }
   if (!fin(lo)) throw new Error('No timestamped rows found in the log file.');
   if (rounded > diagnostics.rows / 2) throw new Error('De tijden in dit bestand zijn afgerond, waarschijnlijk doordat het in Excel is opgeslagen. Gebruik het originele log.');
-  // Expedition writes day numbers and Windows file times in the same log after a restart; both are UTC. A written-out local time is not.
-  if (bases.size > 1 && !written) bases.delete('floating');
+  // Expedition writes day numbers and Windows file times in the same log after a restart. Both follow the one clock the event file states for the log.
+  if (bases.size > 1 && !written) bases.delete('utc');
   if (bases.size > 1) throw new Error('Mixed UTC and timezone-free timestamps. Use one time convention per log.');
   const t0 = Math.floor(lo / 1000) * 1000, n = Math.floor((hi - t0) / 1000) + 1;
   if (n > 7 * 86400) throw new Error('Log spans more than seven days. Check timestamps or split it into sessions.');
@@ -183,6 +183,26 @@ function fileTurns(ev) {
     return m;
   });
   return out;
+}
+/* RaceReplay does not always state the log clock, and the event clock it does state can be wrong. The turns stored in the event
+   file show which clock fits: at each of them the wind changes side in the log. Returns the log offset to use; the stated one
+   stays unless it clearly fails and exactly one other clock clearly fits. */
+function eventLogOffset(raw, ev, cfg = ev) {
+  const stated = cfg.logOff || 0, TWA = raw?.ch.TWA; if (!TWA || raw.timeBasis === 'utc') return stated;
+  // Rejected turns are often a sign change while drifting, so judge on the valid ones.
+  const all = fileTurns(ev), valid = all.filter(t => t.valid), turns = valid.length >= 5 ? valid : all;
+  const side = (a, b) => { let s = 0; for (let k = Math.max(0, a); k < Math.min(raw.n, b); k++) if (fin(TWA[k])) s += TWA[k] >= 0 ? 1 : -1; return Math.sign(s); };
+  function fit(off) {
+    let seen = 0, hits = 0;
+    for (const t of turns) {
+      const i = Math.round((t.tl + (off - (cfg.evOff || 0)) * 36e5 - raw.t0) / 1000), a = side(i - 15, i - 5), b = side(i + 6, i + 16);
+      if (a && b) { seen++; if (a !== b) hits++; }
+    }
+    return { off, seen, hits, share: seen ? hits / seen : 0 };
+  }
+  const now = fit(stated); if (turns.length < 5 || (now.seen >= 5 && now.share >= .4)) return stated;
+  const good = []; for (let d = -14; d <= 14; d += .5) if (d) { const f = fit(stated + d); if (f.hits >= 5 && f.share >= .6 && f.seen >= turns.length / 2 && Math.abs(f.off) <= 24) good.push(f); }
+  return good.length === 1 ? good[0].off : stated;
 }
 function sailLabel(attr) { const p = attr.split(';').map(s => s.trim()); const hs = [p[3], p[1], p[2]].filter(Boolean); return hs.length ? (/\(\d+\)$/.test(p[0]) ? p[0]+'/' : '') + hs.join('/') : (p[0] ? p[0] + ' only' : 'None'); }
 
@@ -838,6 +858,6 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, offsetMark, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { eventLogOffset, replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, offsetMark, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;

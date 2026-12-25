@@ -208,7 +208,8 @@ async function addDays(files) {
   if (!logs.length) { banner('Er zit geen logbestand bij de gekozen bestanden.', true); return; }
   let added = 0, noEv = 0; const out = [];
   for (const lg of logs) { const mid = lg.raw.t0 + lg.raw.n * 500, ev = evs.find(e => e.meta.date && new Date(mid + (e.evOff - e.logOff) * 36e5).toISOString().slice(0, 10) === e.meta.date) || null; if (!ev) noEv++;
-    const cfg = { ...A.cfg, tStart: null, tEnd: null, evOff: ev ? ev.evOff : A.cfg.evOff, logOff: ev ? ev.logOff : A.cfg.logOff, dispOff: ev ? ev.evOff - ev.logOff : A.cfg.dispOff };
+    const logOff = ev ? SL.eventLogOffset(lg.raw, ev) : A.cfg.logOff;
+    const cfg = { ...A.cfg, tStart: null, tEnd: null, evOff: ev ? ev.evOff : A.cfg.evOff, logOff, dispOff: ev ? ev.evOff - logOff : A.cfg.dispOff };
     try { const D = SL.analyse(lg.raw, { events: ev, polar, cfg, calib: A.calib }), r = calAll(D.phases, D.magVar), m = (ev && ev.meta) || {};
       const rec = SL.dayRecord(D, { ...m, boat: m.boat || A.cfg.boat || 'Boat' }, { polar: pname || (D.polarSrc === 'log' ? 'Expedition targets' : D.polarSrc), cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
       SL.seasonMerge(A.S, [rec]); added++; out.push(`${rec.date} (${rec.phases.length} fases${ev ? '' : ', geen eventbestand'})`); } catch (e) { bad.push(lg.name + ' (' + e.message + ')'); } }

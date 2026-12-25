@@ -1047,3 +1047,20 @@ test('polar preview, validation, session override and future boat default are in
   assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });
+test('an event file whose clock does not fit the log is placed by its turns, in any import order',async()=>{
+ const turns=[400,900,1500,2300,2900,3700],stamp=i=>new Date(Date.UTC(2026,4,14,9)+i*1000).toISOString().slice(0,19).replace('T',' ');
+ let side=1,k=0;const rows=['Utc,BSP,TWA'];for(let i=0;i<4500;i++){if(i===turns[k]){side=-side;k++;}rows.push(stamp(i)+',7,'+42*side);}
+ const part=(name,gun,list)=>({name,text:async()=>`<daysail><utc_offset><event_file hours="2" /></utc_offset><events><event date="2026-05-14" time="${stamp(gun).slice(11)}" type="RaceStartGun" attribute="1" /></events><tackjibes>`+list.map(i=>`<tackjibe datetime="${stamp(i)}" istack="true" isvalidcalib="true" isvalidperf="true" />`).join('')+'</tackjibes></daysail>'});
+ const log={name:'log.csv',text:async()=>rows.join('\n')},ev=part('dag.ev.xml',100,turns),more=part('meer.ev.xml',200,turns);
+ for(const order of [[[log,ev]],[[ev,log]],[[ev],[log]],[[log],[ev]],[[ev,more,log]],[[log,ev],[more]]]){
+  const a=await app();try{
+   a.fill('#new-boat-name','Klokboot');await a.click('Boot toevoegen');
+   for(const files of order){a.w.files=files;await a.run('WF.importFiles(files)');}
+   assert.equal(a.run('A.cfg.logOff'),2,JSON.stringify(order.map(f=>f.map(x=>x.name))));assert.equal(a.run('A.cfg.dispOff'),0);
+   const starts=JSON.parse(a.run("JSON.stringify(A.events.events.filter(e=>e.type==='RaceStartGun').map(e=>(e.tl+(A.cfg.logOff-A.cfg.evOff)*36e5-A.raw.t0)/1000))"));
+   assert.deepEqual(starts,order.flat().includes(more)?[100,200]:[100]);
+   if(!order.flat().includes(more))assert.match(a.$('#banner').textContent,/2 uur later gezet/);
+   assert.deepEqual(a.errors,[]);
+  }finally{a.close();}
+ }
+});

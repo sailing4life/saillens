@@ -74,7 +74,7 @@ test('Expedition logs that change time notation or channels after a restart are 
   const text=['!Boat,Utc,BSP,HDG','!boat,0,1,13',...Array.from({length:20},(_,i)=>row(ft(t0-60000+i*1000),13,150)),
     '!Boat,Utc,BSP,TWS','!boat,0,1,5',...Array.from({length:20},(_,i)=>row((day+i/86400).toFixed(9),5,12))].join('\n');
   const raw=SL.parseLog(text);
-  assert.equal(raw.t0,t0-60000);assert.equal(raw.n,80);assert.equal(raw.timeBasis,'utc');
+  assert.equal(raw.t0,t0-60000);assert.equal(raw.n,80);assert.equal(raw.timeBasis,'floating');
   assert.equal(raw.ch.HDG[5],150);assert.equal(raw.ch.TWS[65],12);
 });
 
@@ -99,4 +99,18 @@ test('long log text is stored outside the session value and comes back unchanged
   assert.equal(session.sources[0].text,text);assert.equal(packed.raw,session.raw);assert.equal(packed.sources[1],session.sources[1]);
   assert.notEqual(typeof packed.sources[0].text,'string');
   const back=await SL.unpackText(packed);assert.equal(back.sources[0].text,text);assert.equal(back.sources[1].text,'short');
+});
+const TURNS=[400,900,1500,2300,2900,3700];
+const clockLog=()=>{let side=1,k=0;const rows=['Utc,BSP,TWA'];for(let i=0;i<4500;i++){if(i===TURNS[k]){side=-side;k++;}rows.push(stampLog(i)+',7,'+42*side);}return rows.join('\n');};
+const stampLog=(i,h=0)=>new Date(Date.UTC(2026,4,14,9)+(i+h*3600)*1000).toISOString().slice(0,19).replace('T',' ');
+const clockEvents=(h,log='')=>`<daysail><utc_offset><event_file hours="2" />${log}</utc_offset><events><event date="2026-05-14" time="${stampLog(100,h).slice(11)}" type="RaceStartGun" attribute="1" /></events><tackjibes>`+
+ TURNS.map(i=>`<tackjibe datetime="${stampLog(i,h)}" istack="true" isvalidcalib="true" isvalidperf="true" />`).join('')+'</tackjibes></daysail>';
+test('the stored turns correct an event clock that does not fit the log',()=>{
+ const raw=SL.parseLog(clockLog()),pick=(h,log)=>{const x=clockEvents(h,log),ev=SL.parseEvents(x);ev.xml=x;return SL.eventLogOffset(raw,ev);};
+ assert.equal(pick(2),0,'events in local time, as stated');
+ assert.equal(pick(0),2,'events already in the clock of the log');
+ assert.equal(pick(0,'<log_file hours="2" />'),2,'a stated clock that fits is kept');
+ const bare=SL.parseEvents(clockEvents(0));assert.equal(SL.eventLogOffset(raw,bare),0,'without turns the stated clock stays');
+ const x=clockEvents(0),few=x.replace(/(<tackjibe [^>]*>){3}<\/tackjibes>/,'</tackjibes>'),ev=SL.parseEvents(few);ev.xml=few;
+ assert.equal(SL.fileTurns(ev).length,3);assert.equal(SL.eventLogOffset(raw,ev),0,'three turns are not enough to overrule the file');
 });
