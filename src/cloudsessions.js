@@ -14,7 +14,7 @@
     url.search = ''; url.hash = 'session=' + remote.id + '.' + remote.token;
     return url.href;
   }
-  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, openLocal, localTime, notify}) {
+  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, openLocal, localTime, notify, uploaded}) {
     const records = new Map(), reading = new Map(), jobs = new Map(), timers = new Map();
     const lastEdit = new Map(), messages = new Map(), conflicts = new Set(), active = new Set(), retryDelays = new Map();
     let previousId, initialized = false, dialog, joinField, retryInvite, openingLink = false;
@@ -99,6 +99,7 @@
       conflicts.delete(id);
       if (needsUpload(id,next)) schedule(id);
       status(id);
+      uploaded?.(id);
     }
     function runSync(id) {
       return enqueue(id, async () => {
@@ -153,6 +154,12 @@
         } catch(err) { errorState(id,err); if (explicit) throw err; }
         finally { active.delete(id); if (currentId() === id) render(); }
       });
+    }
+    // Put a session online that need not be the open one.
+    async function share(id) {
+      if (!await binding(id)) records.set(id, await db.getOrSet(keyFor(id), {remote:SL.newCloudRemote(), revision:0, syncedEdit:0}));
+      await runSync(id);
+      return records.get(id);
     }
     async function publish() {
       const id = currentId();
@@ -338,7 +345,8 @@
       if (!await handleLink()) sessionChanged();
       else { previousId=currentId(); render(); }
     }
-    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict};
+    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, record:binding,
+      waiting:(id,record) => !conflicts.has(id) && needsUpload(id,record)};
   }
   SL.createCloudSessions = createCloudSessions;
 })();

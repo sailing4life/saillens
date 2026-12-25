@@ -25,8 +25,25 @@ const WF = (() => {
       stored.profile.formulas ??= [];
       return {app:'SailLens', type:'cloud-session', version:1, session:stored, boat:profile};
     },
-    applyRemote: receiveSession, openLocal: open, notify: (text, bad) => banner(text, bad)
+    applyRemote: receiveSession, openLocal: open, notify: (text, bad) => banner(text, bad),
+    uploaded: () => shared.uploaded()
   });
+  const shared = SL.createCloudLibrary({
+    db, cloud, sessions: () => library.sessions, boats: () => library.boats,
+    flushLocal: async () => { if (dirty) await persist(); },
+    changed: () => {
+      // Do not rebuild the page under someone who is typing in it.
+      if (A.tab === 'home' && !document.activeElement?.matches('#t-home input') && !document.querySelector('dialog[open]')) show('home');
+      else sharedStatus();
+    },
+    progress: () => sharedStatus()
+  });
+  function sharedStatus() {
+    const e = $('#shared-status'); if (!e) return;
+    const v = shared.info();
+    e.textContent = v.message || (v.active ? v.online + (v.online === 1 ? ' sessie' : ' sessies') + ' op de site' : 'Log in om de sessies van het team te zien.');
+    const bad = $('#shared-failures'); bad.textContent = v.failures.join(' · '); bad.hidden = !v.failures.length;
+  }
   // View state is saved on each device. Moving the cursor or opening a tab
   // should not advance a shared revision and conflict with an edit elsewhere.
   const deviceView = ['tab','ui','cur','view','stage','viewport','viewportPairKey','deskMap',
@@ -85,7 +102,7 @@ const WF = (() => {
       }
       // Newer edits may have arrived while this transaction was writing.
       if (rev === revision) { library.sessions = next.sessions; library.lastSession = next.lastSession; savedRevision = rev; dirty = false; saveMessage = 'Opgeslagen in deze browser'; A.evDirty = false; }
-      if (changed) cloud.committed(s.id, s.updated);
+      if (changed) { cloud.committed(s.id, s.updated); shared.committed(s.id); }
       status(); return true;
     } catch (e) { dirty = true; saveMessage = 'Niet opgeslagen — maak een projectbackup'; status(); banner('Opslaan mislukt: ' + e.message + '. Je kunt het project nog exporteren en opnieuw proberen.', true); throw e; }
   });
@@ -466,16 +483,21 @@ const WF = (() => {
       await create(b.id,true);
     }));
     const recent=[...library.sessions].sort((a,b)=>b.updated-a.updated);
+    const site=shared.info(),withSite=site.active;
+    const onlineOnly=shared.entries().filter(e=>!recent.some(s=>s.id===e.id)).sort((a,b)=>(b.start||0)-(a.start||0));
+    const where=s=>withSite?[shared.entry(s.id)&&!shared.entry(s.id).removed?'Op de site':'Alleen hier']:[];
     const rows=recent.map(s=>[
       library.boats.find(b=>b.id===s.boatId)?.name||'Boot',s.name,
       s.start!=null?new Date(s.start).toISOString().slice(0,16).replace('T',' '):'Nog geen log',
-      s.duration?dur(s.duration):'–',
+      s.duration?dur(s.duration):'–',...where(s),
       bar(btn('Open sessie',safe(()=>open(s.id))),s.duration?btn('Replay',safe(async()=>{await open(s.id);show('replay');})):null)
     ]);
+    for(const e of onlineOnly)rows.push([e.boat||'Boot',e.name,e.start!=null?new Date(e.start).toISOString().slice(0,16).replace('T',' '):'–',
+      e.duration?dur(e.duration):'–','Op de site',bar(btn('Ophalen en openen',safe(()=>cloud.join(e.remote)),false,{title:'Haalt de sessie op en bewaart een kopie in deze browser'}))]);
     const boats=library.boats.map(b=>[b.name,library.sessions.filter(s=>s.boatId===b.id).length,
       bar(btn('Nieuwe sessie',safe(()=>create(b.id)),true),btn('Instellingen',()=>{WF.editBoatId=b.id;show('boat');}))]);
     const search=h('input',{id:'session-search',type:'search',placeholder:'Sessies zoeken',title:'Zoek boot, sessie of datum','aria-label':'Sessies zoeken'});
-    const grid=table(['Boot','Sessie','Start log','Duur',''],rows);
+    const grid=table(['Boot','Sessie','Start log','Duur',...(withSite?['Opslag']:[]),''],rows);
     const selected=recent.findIndex(r=>r.id===session?.id);
     if(selected>=0)grid.querySelector('tbody').rows[selected].classList.add('current-session');
     const empty=help('Geen sessies gevonden.');empty.hidden=true;
@@ -513,10 +535,29 @@ const WF = (() => {
     const backup=h('details',{class:'project-files'},h('summary',{},'Projectbackup en herstel'),
       help('Een import voegt aparte kopieën van de boten en sessies toe.'),
       bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(persist))));
-    const manager=h('div',{class:'session-library'},rows.length?sessions:null,profiles,backup);
+    const password=h('input',{id:'team-password',type:'password',autocomplete:'current-password',required:'','aria-label':'Teamwachtwoord'});
+    const loginButton=h('button',{type:'submit',class:'primary'},'Inloggen');
+    const siteBody=withSite?[
+      help('Iedereen met het teamwachtwoord kan deze sessies openen, bewerken en van de lijst halen.'),
+      bar(...library.boats.filter(b=>!b.example&&!shared.linked(b.id)&&library.sessions.some(s=>s.boatId===b.id&&s.duration&&!s.demo))
+        .map(b=>btn('Zet '+b.name+' op de site',safe(()=>shared.addBoat(b.id)),true)),btn('Nu bijwerken',safe(()=>shared.sync())),btn('Uitloggen',safe(()=>shared.logout()))),
+      site.online||site.removed.length?h('details',{},h('summary',{},'Lijst beheren'),
+        help('Van de lijst halen verwijdert geen gegevens. Een sessie die al in een browser staat, blijft daar.'),
+        table(['Sessie','Start log',''],[...shared.entries(),...site.removed].map(e=>[(e.boat?e.boat+' · ':'')+e.name,
+          e.start!=null?new Date(e.start).toISOString().slice(0,16).replace('T',' '):'–',
+          btn(e.removed?'Terugzetten':'Van de lijst halen',safe(()=>shared.setRemoved(e.id,!e.removed)))]))):null
+    ]:[h('form',{class:'bar',onsubmit:safe(async e=>{
+      e.preventDefault();loginButton.disabled=true;
+      const text=password.value;password.value='';password.blur();
+      try{await shared.login(text);}finally{loginButton.disabled=false;}
+    })},field('Teamwachtwoord',password),loginButton)];
+    // Typing the password is not a change to the sailing session.
+    for(const type of ['input','change'])password.addEventListener(type,e=>e.stopPropagation());
+    const siteCard=shared.hosted()?card('Online sessies',h('p',{id:'shared-status',role:'status'}),h('p',{id:'shared-failures',class:'range-error',hidden:''}),...siteBody):null;
+    const manager=h('div',{class:'session-library'},rows.length?sessions:null,siteCard,profiles,backup);
     if(A.D)manager.append(example);
     const preview=h('section',{class:'session-preview','aria-label':'Sessievoorbeeld'});
-    c.append(manager,preview);
+    c.append(manager,preview);sharedStatus();
     // Preview the loaded log, or a deterministic training dataset without creating a session.
     const demo=A.D?null:SL.demo();
     const D=A.D||SL.analyse(demo.raw,{events:demo.events,polar:demo.polar,cfg:{...SL.DEF,evOff:2,dispOff:2},skipPhases:true});
@@ -1152,7 +1193,7 @@ const WF = (() => {
     catch (e) { saveMessage = 'Opslag niet beschikbaar'; banner(e.message + '. Gebruik projectexport om je werk te bewaren.', true); }
     loading = true;
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
-    show('home'); loading = false; status(); await cloud.init();
+    show('home'); loading = false; status(); await cloud.init(); await shared.init();
   }
   return { usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();

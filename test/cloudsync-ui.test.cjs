@@ -21,13 +21,13 @@ async function until(check, description) {
   }
   throw new Error('Timed out waiting for ' + description);
 }
-async function server(t) {
+async function server(t, password = '') {
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'saillens-cloud-test-'));
-  const env = {...process.env, PORT: String(port), SAILLENS_DATA_DIR: dataDir};
+  const env = {...process.env, PORT: String(port), SAILLENS_DATA_DIR: dataDir, SAILLENS_PASSWORD: password};
   delete env.RAILWAY_PROJECT_ID;
   delete env.RAILWAY_ENVIRONMENT_ID;
   const app = spawn('python3', ['server.py'], {cwd: root, env, stdio: ['ignore', 'ignore', 'pipe']});
@@ -181,4 +181,58 @@ test('an existing log syncs between two independent browsers and both offline ed
   await until(() => repeatVisit.run("WF.session?.name === 'Mijn online versie' && A.tab !== 'home'"), 'opening a known link directly in the session');
   assert.ok([...a.env.requests, ...b.env.requests, ...reopened.env.requests].every(r => !r.url.href.includes(token)), 'token stays out of HTTP URLs');
   assert.deepEqual(a.env.errors.concat(b.env.errors, reopened.env.errors), []);
+});
+
+test('the team login shows every session of the boat on another computer and keeps both sides up to date', async t => {
+  const origin = await server(t, 'samen zeilen 2026');
+  const log = (day, bsp) => ['Time,BSP,TWA,TWS', ...Array.from({length: 30}, (_, i) =>
+    [new Date(Date.UTC(2026, 4, day, 10, 0, i)).toISOString(), bsp, -44, 12].join(','))].join('\n');
+  const add = async (b, day, bsp) => {
+    b.w.testLog = {name: day + '.csv', text: async () => log(day, bsp)};
+    await b.run('WF.importFiles([testLog])'); await b.run(`WF.session.name='Dag ${day}'; WF.touch(); WF.persist()`);
+  };
+  const login = async (b, text) => { await until(() => b.$('#team-password'), 'login'); b.fill('#team-password', text); await b.click('Inloggen'); };
+  const listed = b => [...b.w.document.querySelectorAll('.session-library .card:first-child tbody tr')].map(r => r.textContent);
+
+  const a = await browser(t, origin);
+  await until(() => a.$('#new-boat-name'), 'boat list');
+  a.fill('#new-boat-name', 'Testboot'); await a.click('Boot toevoegen');
+  await until(() => a.run('Boolean(WF.session)'), 'session'); await add(a, 11, 6);
+  await a.run('WF.create(WF.library.boats[0].id)'); await add(a, 12, 7);
+  a.run("show('home')");
+  await login(a, 'verkeerd wachtwoord');
+  await until(() => /klopt niet/.test(a.$('#banner').textContent), 'refused password');
+  assert.equal(a.button('Zet Testboot op de site'), undefined);
+  await login(a, 'samen zeilen 2026');
+  assert.ok(!a.env.requests.some(r => /blobs/.test(r.url.pathname)), 'nothing is uploaded before a boat is chosen');
+  await a.click('Zet Testboot op de site');
+  await until(() => /^2 sessies op de site/.test(a.$('#shared-status')?.textContent), 'both sessions online');
+
+  const b = await browser(t, origin);
+  await until(() => b.$('#team-password'), 'login on the second computer');
+  assert.ok(!/Dag 1/.test(b.$('#t-home').textContent), 'nothing is listed before logging in');
+  await login(b, 'samen zeilen 2026');
+  await until(() => listed(b).length === 2 && listed(b).every(r => /Testboot.*Op de site/.test(r)), 'the shared list');
+  const row = [...b.w.document.querySelectorAll('tbody tr')].find(r => /Dag 11/.test(r.textContent));
+  [...row.querySelectorAll('button')].find(x => x.textContent === 'Ophalen en openen').click();
+  await until(() => b.run("WF.session?.name==='Dag 11'"), 'downloaded session');
+  assert.equal(b.run('A.raw.ch.BSP[5]'), 6);
+
+  // A new session of the same boat goes online by itself, from either computer.
+  await b.run('WF.create(WF.library.boats[0].id)'); await add(b, 13, 8);
+  await a.run("WF.session.name='Dag 12 finale'; WF.touch(); WF.persist()");
+  await until(async () => { a.w.dispatchEvent(new a.w.Event('focus')); await pause(700); a.run("show('home')"); return listed(a).some(r => /Dag 13/.test(r)); }, 'new session on the first computer');
+  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('home')"); return listed(b).some(r => /Dag 12 finale/.test(r)); }, 'renamed session on the second computer');
+  assert.equal(listed(a).length, 3);
+
+  a.run("show('home')"); const gone = [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent));
+  gone.querySelector('button').click();
+  await until(() => /^2 sessies/.test(a.$('#shared-status')?.textContent) && !listed(a).some(r => /Dag 13/.test(r)), 'removed from the list');
+  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('home')"); return listed(b).some(r => /Dag 13.*Alleen hier/.test(r)); }, 'removal respected where the session lives');
+
+  await b.click('Uitloggen');
+  await until(() => b.$('#team-password'), 'logged out');
+  assert.ok(!/Dag 12/.test(b.$('#t-home').textContent), 'the list is hidden again');
+  assert.match(b.$('#t-home').textContent, /Dag 11/, 'local sessions stay');
+  assert.deepEqual(a.env.errors, []); assert.deepEqual(b.env.errors, []);
 });

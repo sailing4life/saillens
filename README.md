@@ -52,6 +52,12 @@ Open the session on the first computer and choose **Online sessie → Sessie onl
 
 SailLens saves locally first and uploads changed data in the background. The online status shows when you can switch devices. If both computers edit the same revision, **Online versie ophalen en lokale kopie bewaren** opens the newer online revision and keeps that computer's work as a separate local session.
 
+### All sessions of a boat, on every computer
+
+Set the environment variable `SAILLENS_PASSWORD` (at least 10 characters) on the server. Under **Boten & sessies → Online sessies**, log in with that password and choose **Zet … op de site** once. Sessions of that boat are then uploaded in the background, including new ones, and everyone who logs in sees the same list. Other computers download a session when it is opened.
+
+The server exchanges the password for the key of the shared list and limits wrong attempts. Changing the password gives the list a new key, so every browser has to log in again. It does not revoke the private links of sessions somebody already opened. Taking a session off the list hides it but does not delete its data.
+
 ## Custom variables
 
 The restricted expression parser does not execute JavaScript. Use channel names, `[VMG%]` for names with punctuation, or `raw.BSP` for an original logged channel. Examples:

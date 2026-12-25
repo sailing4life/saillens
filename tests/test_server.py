@@ -28,8 +28,8 @@ class OnlineSessionTest(unittest.TestCase):
         self.start()
         self.addCleanup(self.stop)
 
-    def start(self):
-        self.server = Server(("127.0.0.1", 0), self.path, self.html)
+    def start(self, password=""):
+        self.server = Server(("127.0.0.1", 0), self.path, self.html, password=password)
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02})
         self.thread.start()
@@ -178,6 +178,40 @@ class OnlineSessionTest(unittest.TestCase):
         key = hashlib.sha256(b"x").hexdigest()
         self.assertEqual(self.request("PUT", self.route + "/blobs/" + key, b"x")[0], 507)
         self.assertEqual(self.save(0, "v1", [key])[0], 422)
+
+    def login(self, password):
+        return self.request("POST", "/api/login", {"password": password}, token=False)
+
+    def test_team_password_unlocks_one_shared_list(self):
+        self.assertEqual(self.login("")[0], 503)
+        self.stop()
+        self.start("kort")
+        self.assertEqual(self.login("kort")[0], 503)
+        self.stop()
+        self.start("een goed wachtwoord")
+        self.assertEqual(self.login("een ander wachtwoord")[0], 403)
+        self.assertEqual(self.login(None)[0], 400)
+        status, first = self.login("een goed wachtwoord")[:2]
+        self.assertEqual(status, 200)
+        route = "/api/sessions/" + first["id"]
+        self.assertEqual(self.request("GET", route, token=first["token"])[0], 200)
+        self.assertNotEqual(self.request("GET", route, token=False)[0], 200)
+        self.stop()
+        self.start("een goed wachtwoord")
+        self.assertEqual(self.login("een goed wachtwoord")[1], first)
+        self.stop()
+        self.start("een nieuw wachtwoord")
+        second = self.login("een nieuw wachtwoord")[1]
+        self.assertEqual(second["id"], first["id"])
+        self.assertEqual(self.request("GET", route, token=first["token"])[0], 404)
+        self.assertEqual(self.request("GET", route, token=second["token"])[0], 200)
+
+    def test_password_guessing_is_limited(self):
+        self.stop()
+        self.start("een goed wachtwoord")
+        for _ in range(20):
+            self.assertEqual(self.login("verkeerd wachtwoord")[0], 403)
+        self.assertEqual(self.login("een goed wachtwoord")[0], 429)
 
 
 if __name__ == "__main__":

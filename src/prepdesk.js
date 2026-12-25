@@ -228,7 +228,7 @@ const PrepDesk = (() => {
     }
     const left=multi?100:70,right=18;
     function draw(){
-      if(!desk.isConnected)return;
+      if(!desk.isConnected||!A.raw)return; // A new, still empty session can open before this frame.
       const marks=ranges();
       const W=chartWidth=stripBox.clientWidth||700,H=stripBox.clientHeight||(pair?170:98),dp=window.devicePixelRatio||1;
       const mw=mapBox.clientWidth||700,mh=Math.max(95,mapBox.clientHeight||320),tiles=showTiles.checked&&!!g&&fin(g.bx[0])&&!!mapBox.getClientRects().length,visiblePhases=showPhases.checked&&phases.length;

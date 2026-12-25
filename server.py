@@ -6,9 +6,12 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import threading
+import time
+import uuid
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +24,8 @@ CHUNK_LIMIT = 4 * 1024**2
 MANIFEST_LIMIT = 16 * 1024**2
 HASH_LIMIT = 65536
 RESERVE = 64 * 1024**2
+PASSWORD_MIN = 10
+LOGIN_FAILURES, LOGIN_WINDOW = 20, 300
 STAGING_TTL = 7 * 86400
 
 
@@ -55,7 +60,30 @@ def init_database(path):
                 touched INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(session_id, hash)
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS staging_touched ON staging(touched);
+            CREATE TABLE IF NOT EXISTS library (
+                one INTEGER PRIMARY KEY CHECK(one=1), id TEXT NOT NULL, token TEXT NOT NULL,
+                salt BLOB NOT NULL, digest BLOB NOT NULL
+            );
         """)
+
+
+def shared_library(path, password):
+    # The team password unlocks the key of one shared session list. A new password
+    # gives the list a new key, so every browser has to log in again.
+    with closing(connect(path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT id,token,salt,digest FROM library").fetchone()
+        salt = row[2] if row else secrets.token_bytes(16)
+        digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+        if not row or not hmac.compare_digest(digest, row[3]):
+            session_id, token = row[0] if row else str(uuid.uuid4()), secrets.token_urlsafe(32)
+            secret = hashlib.sha256(token.encode("ascii")).digest()
+            db.execute("INSERT INTO sessions(id,secret) VALUES(?,?) "
+                       "ON CONFLICT(id) DO UPDATE SET secret=excluded.secret", (session_id, secret))
+            db.execute("INSERT OR REPLACE INTO library VALUES(1,?,?,?,?)", (session_id, token, salt, digest))
+            row = (session_id, token)
+        db.commit()
+    return {"id": row[0], "token": row[1]}
 
 
 def reject_json_constant(value):
@@ -123,11 +151,15 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, address, database, html, session_limit=2 * 1024**3):
+    def __init__(self, address, database, html, session_limit=2 * 1024**3, password=""):
         self.database = Path(database)
         self.session_limit = session_limit
         self.slots = threading.BoundedSemaphore(24)
+        self.login_lock = threading.Lock()
+        self.failed_logins = []
         init_database(self.database)
+        self.password = password if len(password) >= PASSWORD_MIN else ""
+        self.library = shared_library(self.database, self.password) if self.password else None
         self.html = Path(html).read_bytes()
         self.compressed_html = gzip.compress(self.html, compresslevel=5, mtime=0)
         super().__init__(address, Handler)
@@ -169,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Robots-Tag", "noindex")
         if compressed:
             self.send_header("Content-Encoding", "gzip")
         self.end_headers()
@@ -210,6 +243,23 @@ class Handler(BaseHTTPRequestHandler):
         if not row or not hmac.compare_digest(row[0], secret):
             raise Problem(404, "Sessie niet gevonden met deze privélink.")
         return row[1]
+
+    def login(self):
+        given = self.payload(4096).get("password")
+        server = self.server
+        if not server.library:
+            raise Problem(503, "Er is nog geen teamwachtwoord ingesteld op de server.")
+        if not isinstance(given, str):
+            raise Problem(400, "Vul het teamwachtwoord in.")
+        with server.login_lock:
+            now = time.monotonic()
+            server.failed_logins = [t for t in server.failed_logins if now - t < LOGIN_WINDOW]
+            if len(server.failed_logins) >= LOGIN_FAILURES:
+                raise Problem(429, "Te veel pogingen. Probeer het over vijf minuten opnieuw.")
+            if not hmac.compare_digest(given.encode("utf-8", "replace"), server.password.encode()):
+                server.failed_logins.append(now)
+                raise Problem(403, "Dit wachtwoord klopt niet.")
+        self.reply(200, server.library)
 
     def create_session(self, db, secret):
         session_id = self.payload(512).get("id")
@@ -297,6 +347,9 @@ class Handler(BaseHTTPRequestHandler):
             parsed = urlsplit(origin)
             if parsed.scheme not in ("http", "https") or parsed.netloc.lower() != self.headers.get("Host", "").lower():
                 raise Problem(403, "Open SailLens op hetzelfde adres.")
+        if path == "/api/login" and self.command == "POST":
+            self.login()
+            return
         secret = self.credential()
         with closing(connect(self.server.database)) as db:
             if path == "/api/sessions" and self.command == "POST":
@@ -351,6 +404,7 @@ if __name__ == "__main__":
             raise SystemExit(f"A persistent Railway volume must be mounted at {directory}.")
     directory.mkdir(parents=True, exist_ok=True)
     with Server(("0.0.0.0", int(os.environ.get("PORT", 8080))),
-                directory / "saillens.sqlite3", Path(__file__).with_name("SailLens.html")) as server:
+                directory / "saillens.sqlite3", Path(__file__).with_name("SailLens.html"),
+                password=os.environ.get("SAILLENS_PASSWORD", "")) as server:
         print("SailLens HTTP service ready.", flush=True)
         server.serve_forever()
