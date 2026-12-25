@@ -43,6 +43,8 @@ Open **Bekijk voorbeeld** to work through the synthetic training log. The previe
 
 **Seizoen** has the same graphs over every stored day: **Snelheid & VMG** with a table per day and per tack, **Polar** with sailed against target values, and **XY & correlaties** including the correlation within a day. Filter by boat, period, race, sail, tack and wind. Boats are not mixed by default. Percentages from different polars are not comparable, so you can recalculate all days against one polar; this uses phase averages and leaves the stored days unchanged. No log needs to be open.
 
+**Seizoen → Targets** proposes upwind and downwind targets from what the boat sailed, starting from any polar (an ORC polar will do). Phases are expressed relative to the polar at their own wind speed and joined into runs of about two minutes. Per day and tack the best third counts; both tacks weigh the same, and every day with enough runs counts once. With few days the proposal stays closer to the polar. Tick or edit rows, then save them as the boat polar (the previous one can be restored under **Boten**) or export them for Expedition. The advice shows what was achieved, not the optimum of the boat, and inherits any speed or wind calibration error.
+
 Each boat owns channel mapping, units/sign conversion, phase defaults, polars, sails, calibration history and custom formulas. Every session snapshots a profile version. Updating a boat does not silently change its old sessions. New logs start with zero additional calibration, avoiding double correction after an instrument setting was already changed onboard.
 
 ## Persistence and backup

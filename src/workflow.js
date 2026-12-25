@@ -1255,7 +1255,9 @@ const WF = (() => {
         help(`Profiel v${b.revision}. Nieuwe sessies nemen deze instellingen over. Bestaande sessies behouden hun eigen versie.`),
         session?.boatId === b.id ? bar(btn('Profiel toepassen op deze sessie', safe(() => { const old = session.profile, oldCfg = A.cfg; session.profile = SL.copy(b); A.cfg = { ...A.cfg, boat: b.name }; if (!recompute()) { session.profile = old; A.cfg = oldCfg; return; } touch(); show('boat'); banner('Bootprofiel overgenomen; variabelen opnieuw berekend.'); }), true), btn('Huidige detectie als bootstandaard', () => { b.cfg = { ...SL.copy(A.cfg), tStart: null, tEnd: null }; b.chart = SL.copy(A.chart); changed(); show('boat'); })) : null));
     c.append(card('Polar & targets',bar(btn(b.polar?'Bootpolar bekijken':'Polar toevoegen',()=>Workbench.polarDialog(b),true),
-      h('span',{},b.polar?(b.polarName||'Bootpolar')+' · '+b.polar.rows.length+' windsnelheden':'Nog geen bootpolar')),
+      h('span',{},b.polar?(b.polarName||'Bootpolar')+' · '+b.polar.rows.length+' windsnelheden':'Nog geen bootpolar'),
+        A.SP.some(p=>p.boat===b.name)?btn('Targets voorstellen',()=>{SeasonLab.state.filter.boat=b.name;SeasonLab.open('targets');}):null,
+        b.polarHistory?.length?btn('Vorige polar terugzetten',safe(async()=>{const old=b.polarHistory.at(-1);b.polarHistory=b.polarHistory.slice(0,-1);b.polar={rows:SL.copy(old.rows),src:'file'};b.polarName=old.name;changed();await persist();show('boat');banner('Polar teruggezet: '+old.name);})):null),
       help('Standaard voor nieuwe sessies. Gebruik Polar in de bovenbalk om alleen de geopende sessie te wijzigen.')));
     const mappings = b.channels || (b.channels = []);
     c.append(card('Kanalen & eenheden', help('Selecteer de bron en de canonieke naam. Standaard: knopen en graden; stuurboord positieve AWA/TWA. Gebruik factor −1 voor een omgekeerd teken, 1,943844 voor m/s → kn of 57,29578 voor rad → deg.'),

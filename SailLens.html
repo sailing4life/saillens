@@ -974,6 +974,11 @@ button.windplot-row:hover,button.windplot-row:focus-visible{background:var(--sur
  .start-choices{grid-template-columns:minmax(0,1fr)}
  .page-head h2{font-size:20px;width:100%}
 }
+@media screen{
+ .target-table .tbl input[type=number]{width:78px;min-height:32px;text-align:right}
+ .target-table .tbl :is(th,td):first-child{text-align:left}
+ .target-charts{margin:8px 0 14px}
+}
 
 </style>
 </head>
@@ -3537,6 +3542,99 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
   Object.assign(SL,{steadyAverage,seasonSelect,retarget,withinDayCorr,polarKey,dayPolars});
 })();
 
+/* Target advice: what this boat sails upwind and downwind, set against the polar it started with.
+   Every phase is expressed relative to the polar at its own wind speed, so a wide wind band can be used
+   without mixing wind strengths. Neighbouring phases are joined into runs of about two minutes: a single
+   30 s phase often looks fast through leftover speed from bearing away or a lull in the wind reading.
+   Each day counts as one opinion, both tacks weigh the same, and few days keep the advice close to the polar. */
+Object.assign(SL,(()=>{
+ const D2R=Math.PI/180,fin=Number.isFinite,mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ const OPT={band:2,runMs:120000,gapMs:60000,top:1/3,minRuns:3,prior:.5};
+ const vmgOf=(twa,bsp)=>Math.abs(bsp*Math.cos(twa*D2R));
+ const targetOf=(P,mode,w)=>{const t=mode==='Upwind'?P.up(w):P.dn(w);return {twa:t.twa,bsp:t.bsp,vmg:vmgOf(t.twa,t.bsp)};};
+ function runs(phases,P,mode,o){
+  const list=[];
+  for(const p of phases){
+   if(p.mode!==mode)continue;const w=p.v.TWS,twa=Math.abs(p.v.TWA),bsp=p.v.BSP;
+   if(!fin(w)||!fin(twa)||!fin(bsp)||!(w>0)||!(bsp>0))continue;const t=targetOf(P,mode,w);if(!(t.vmg>0))continue;
+   list.push({day:String(p.sessionId??p.day??''),tack:p.tack,t:p.t??0,ms:(p.dur||30)*1000,w,ratio:vmgOf(twa,bsp)/t.vmg,da:twa-t.twa,heel:Math.abs(p.v.Heel)});
+  }
+  list.sort((a,b)=>a.day<b.day?-1:a.day>b.day?1:a.t-b.t);
+  const out=[];let cur=null;
+  for(const p of list){
+   if(!cur||cur.day!==p.day||cur.tack!==p.tack||p.t-cur.end>o.gapMs||p.t+p.ms-cur.t>o.runMs+p.ms/2)out.push(cur={day:p.day,tack:p.tack,t:p.t,all:[]});
+   cur.all.push(p);cur.end=p.t+p.ms;
+  }
+  return out.map(r=>({day:r.day,tack:r.tack,n:r.all.length,...Object.fromEntries(['w','ratio','da','heel'].map(k=>[k,mean(r.all.map(p=>p[k]))]))}));
+ }
+ /* One day at one wind speed: the best third of the runs on each tack. */
+ function dayLevel(rs,w,o){
+  const near=rs.filter(r=>Math.abs(r.w-w)<=o.band),sides=[];
+  for(const tack of ['Port','Stbd']){
+   const g=near.filter(r=>r.tack===tack);if(g.length<o.minRuns)continue;
+   const top=g.sort((a,b)=>b.ratio-a.ratio).slice(0,Math.max(2,Math.round(g.length*o.top)));
+   sides.push({tack,ratio:mean(top.map(r=>r.ratio)),da:mean(top.map(r=>r.da)),heel:mean(top.map(r=>r.heel))});
+  }
+  if(!sides.length)return null;
+  // Runs close to this wind speed say more about it than runs at the edge of the band.
+  const weight=Math.min(1,near.reduce((n,r)=>n+1-Math.abs(r.w-w)/(o.band+1),0)/6);
+  return {ratio:mean(sides.map(s=>s.ratio)),da:mean(sides.map(s=>s.da)),heel:mean(sides.map(s=>s.heel)),weight,runs:near.length,phases:near.reduce((n,r)=>n+r.n,0),
+   both:sides.length===2,gap:sides.length===2?sides[0].da-sides[1].da:NaN};
+ }
+ function targetAdvice(phases,P,opt){
+  const o={...OPT,...opt},out=[];
+  for(const mode of ['Upwind','Downwind']){
+   const days=new Map();for(const r of runs(phases,P,mode,o)){if(!days.has(r.day))days.set(r.day,[]);days.get(r.day).push(r);}
+   const lo=Math.min(...[...days.values()].flat().map(r=>r.w)),hi=Math.max(...[...days.values()].flat().map(r=>r.w)),rows=[];
+   for(const w of o.at||P.rows.map(r=>r.tws)){
+    const now=targetOf(P,mode,w),row={mode,tws:w,now,twa:now.twa,bsp:now.bsp,vmg:now.vmg,days:0,runs:0,phases:0,level:'none',points:[]};rows.push(row);
+    if(!(w>=lo-.5&&w<=hi+.5))continue;
+    const ds=[];for(const [day,rs] of days){const d=dayLevel(rs,w,o);if(d)ds.push({day,...d});}
+    if(!ds.length)continue;
+    const sum=ds.reduce((n,d)=>n+d.weight,0),avg=k=>ds.reduce((n,d)=>n+d.weight*d[k],0)/sum,spread=k=>{const m=avg(k);return ds.length>1?Math.sqrt(ds.reduce((n,d)=>n+d.weight*(d[k]-m)**2,0)/sum*ds.length/(ds.length-1)):NaN;};
+    const trust=sum/(sum+o.prior),gaps=ds.filter(d=>fin(d.gap)).map(d=>d.gap);
+    row.sailed={twa:now.twa+avg('da'),vmg:now.vmg*avg('ratio')};row.sailed.bsp=row.sailed.vmg/Math.abs(Math.cos(row.sailed.twa*D2R));
+    row.twa=now.twa+trust*avg('da');row.vmg=now.vmg*(1+trust*(avg('ratio')-1));row.trust=trust;
+    row.sdPct=spread('ratio')*100;row.sdTwa=spread('da');row.heel=avg('heel');row.tackGap=gaps.length?mean(gaps):NaN;
+    row.days=ds.length;row.runs=ds.reduce((n,d)=>n+d.runs,0);row.phases=ds.reduce((n,d)=>n+d.phases,0);
+    row.level=ds.length>=4&&ds.filter(d=>d.both).length>=3&&row.sdPct<=6&&row.sdTwa<=4?'good':ds.length>=2&&row.sdPct<=9&&row.sdTwa<=5?'fair':'thin';
+    row.points=ds.map(d=>({day:d.day,twa:now.twa+d.da,vmg:now.vmg*d.ratio}));
+   }
+   // More wind never lowers a target. Only sailed wind speeds count: an optimistic polar must not pull them up.
+   let below=null;
+   for(const r of rows){if(!r.days)continue;if(below&&r.vmg<below.vmg&&r.now.vmg>=below.now.vmg)r.vmg=below.vmg;if(r.level!=='thin')below=r;}
+   for(const r of rows){r.bsp=r.vmg/Math.abs(Math.cos(r.twa*D2R));r.gain=(r.vmg/r.now.vmg-1)*100;}
+   out.push(...rows);
+  }
+  return out;
+ }
+ /* Put chosen targets into a copy of the polar. The rest of the curve stays as it was. */
+ function applyTargets(polarRows,picks){
+  const P=SL.makePolar(polarRows,'file');
+  return P.rows.map(r=>{
+   const row={...r,pts:r.pts.map(p=>p.slice())};delete row.up;delete row.dn;
+   for(const [mode,key,old] of [['Upwind','tu',r.up],['Downwind','td',r.dn]]){
+    const t=picks.find(p=>p.mode===mode&&p.tws===r.tws);if(!t)continue;
+    const best=vmgOf(t.twa,t.bsp),side=a=>mode==='Upwind'?a<90:a>90;
+    // The old optimum makes way for the new one; no other point may beat the target.
+    row.pts=row.pts.filter(p=>Math.abs(p[0]-old.twa)>.26&&Math.abs(p[0]-t.twa)>1).map(p=>side(p[0])&&vmgOf(p[0],p[1])>best?[p[0],best/Math.abs(Math.cos(p[0]*D2R))]:p);
+    row.pts.push([t.twa,t.bsp]);row.pts.sort((a,b)=>a[0]-b[0]);row[key]=[t.twa,t.bsp];
+   }
+   return row;
+  });
+ }
+ /* Expedition text with named target columns, so Expedition and SailLens read back exactly these targets. */
+ function targetPolarText(polarRows){
+  const rows=SL.makePolar(polarRows,'file').rows,at=(r,t)=>t?r.pts.findIndex(p=>Math.abs(p[0]-t[0])<1e-6):-1;
+  const up=at(rows[0],rows[0].tu),dn=at(rows[0],rows[0].td),n=rows[0].pts.length;
+  const num=x=>String(+x.toFixed(2)),line=r=>[r.tws,...r.pts.flatMap(p=>[num(p[0]),num(p[1])])].join('\t');
+  if(up<0||dn<0||rows.some(r=>r.pts.length!==n||at(r,r.tu)!==up||at(r,r.td)!==dn))return rows.map(line).join('\r\n')+'\r\n';
+  let k=0;const head=rows[0].pts.map((_,i)=>i===up?'Up':i===dn?'Dn':k++).flatMap(x=>['Twa'+x,'Bsp'+x]);
+  return ['\t'+head.join('\t'),...rows.map(line)].join('\r\n')+'\r\n';
+ }
+ return {targetAdvice,applyTargets,targetPolarText,targetRuns:(ps,P,mode,o)=>runs(ps,P,mode,{...OPT,...o})};
+})());
+
 'use strict';
 /* RaceReplay's phase table as shown on screen or saved to Excel: one row per phase, a whole season in one sheet. No DOM. */
 (() => {
@@ -5707,7 +5805,7 @@ R.ml = () => {
     const best = cl.cl.reduce((a, b) => b.vmgPct > a.vmgPct ? b : a); s3.append(table(['Stijl', 'Fases', 'ΔTWA', 'BSP_trg%', 'VMG%', '|Heel|', 'TWS'], cl.cl.map(x => [{ t: x.name, c: 'b' }, x.n, f1(x.dTwa), f1(x.bspTrg), { t: f1(x.vmgPct), c: x === best ? 'b hl' : '' }, f1(x.heel), f1(x.tws)]), 'num'), h('p', { class: 'insight' }, `${best.name} gaf de hoogste VMG% (${f1(best.vmgPct)}) over ${best.n} fases.`)); }
   else s3.append(h('p', { class: 'muted' }, 'Minstens 30 fases met targets nodig.'));
   const lt = SL.learnTargets(phases()), s4 = card('Targets uit je beste fases');
-  if (lt.length) s4.append(h('p', { class: 'muted' }, 'Per windband: mediaan van het kwart fases met de hoogste VMG, naast de huidige target.'), table(['Vaarmodus', 'TWS', 'Fases', 'Beste TWA', 'Target TWA', 'Δ', 'Beste BSP', 'Target BSP', 'Δ', '|Heel|'], lt.map(r => [r.mode, { t: r.tws, c: 'b' }, r.n, f1(r.twa), f1(r.tTwa), { t: f1(r.twa - r.tTwa), c: 'b' }, f1(r.bsp, 2), f1(r.tBsp, 2), { t: f1(r.bsp - r.tBsp, 2), c: 'b' }, f1(r.heel)]), 'num'), bar(h('button', { onclick: () => dl('learned_polar.txt', SL.polarText(SL.learnPolar(phases(), 0.7))) }, 'Geschatte polar exporteren (Expedition)')), h('p', { class: 'muted' }, season() ? 'Op basis van alle gekozen seizoensdagen.' : 'Eén dag is te weinig om een polar aan te passen. Vergelijk ook met het seizoen.'));
+  if (lt.length) s4.append(h('p', { class: 'muted' }, 'Per windband: mediaan van het kwart fases met de hoogste VMG, naast de huidige target.'), table(['Vaarmodus', 'TWS', 'Fases', 'Beste TWA', 'Target TWA', 'Δ', 'Beste BSP', 'Target BSP', 'Δ', '|Heel|'], lt.map(r => [r.mode, { t: r.tws, c: 'b' }, r.n, f1(r.twa), f1(r.tTwa), { t: f1(r.twa - r.tTwa), c: 'b' }, f1(r.bsp, 2), f1(r.tBsp, 2), { t: f1(r.bsp - r.tBsp, 2), c: 'b' }, f1(r.heel)]), 'num'), bar(h('button', { onclick: () => dl('learned_polar.txt', SL.polarText(SL.learnPolar(phases(), 0.7))) }, 'Geschatte polar exporteren (Expedition)'), A.SP.length ? h('button', { onclick: () => SeasonLab.open('targets') }, 'Targetvoorstel uit het seizoen') : null), h('p', { class: 'muted' }, season() ? 'Op basis van alle gekozen seizoensdagen.' : 'Eén dag is te weinig om een polar aan te passen. Vergelijk ook met het seizoen.'));
   else s4.append(h('p', { class: 'muted' }, 'Minstens 10 fases in dezelfde windband van 2 kn nodig.'));
   c.append(s4);
   if (!season()) { const gl = SL.glitches(A.D).filter(x => x.n); c.append(card('Uitschieters per sensor', gl.length ? table(['Kanaal', 'Losse uitschieters'], gl.map(x => [x.k, x.n]), 'num') : h('p', {}, 'Geen losse uitschieters in BSP, wind, heading, heel of rudder.'))); }
@@ -7324,7 +7422,9 @@ const WF = (() => {
         help(`Profiel v${b.revision}. Nieuwe sessies nemen deze instellingen over. Bestaande sessies behouden hun eigen versie.`),
         session?.boatId === b.id ? bar(btn('Profiel toepassen op deze sessie', safe(() => { const old = session.profile, oldCfg = A.cfg; session.profile = SL.copy(b); A.cfg = { ...A.cfg, boat: b.name }; if (!recompute()) { session.profile = old; A.cfg = oldCfg; return; } touch(); show('boat'); banner('Bootprofiel overgenomen; variabelen opnieuw berekend.'); }), true), btn('Huidige detectie als bootstandaard', () => { b.cfg = { ...SL.copy(A.cfg), tStart: null, tEnd: null }; b.chart = SL.copy(A.chart); changed(); show('boat'); })) : null));
     c.append(card('Polar & targets',bar(btn(b.polar?'Bootpolar bekijken':'Polar toevoegen',()=>Workbench.polarDialog(b),true),
-      h('span',{},b.polar?(b.polarName||'Bootpolar')+' · '+b.polar.rows.length+' windsnelheden':'Nog geen bootpolar')),
+      h('span',{},b.polar?(b.polarName||'Bootpolar')+' · '+b.polar.rows.length+' windsnelheden':'Nog geen bootpolar'),
+        A.SP.some(p=>p.boat===b.name)?btn('Targets voorstellen',()=>{SeasonLab.state.filter.boat=b.name;SeasonLab.open('targets');}):null,
+        b.polarHistory?.length?btn('Vorige polar terugzetten',safe(async()=>{const old=b.polarHistory.at(-1);b.polarHistory=b.polarHistory.slice(0,-1);b.polar={rows:SL.copy(old.rows),src:'file'};b.polarName=old.name;changed();await persist();show('boat');banner('Polar teruggezet: '+old.name);})):null),
       help('Standaard voor nieuwe sessies. Gebruik Polar in de bovenbalk om alleen de geopende sessie te wijzigen.')));
     const mappings = b.channels || (b.channels = []);
     c.append(card('Kanalen & eenheden', help('Selecteer de bron en de canonieke naam. Standaard: knopen en graden; stuurboord positieve AWA/TWA. Gebruik factor −1 voor een omgekeerd teken, 1,943844 voor m/s → kn of 57,29578 voor rad → deg.'),
@@ -7899,7 +7999,7 @@ const DayReport=(()=>{
 'use strict';
 /* Season analysis: the graphs of a single day, over every day in the season. */
 const SeasonLab=(()=>{
- const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['polar','Polar'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
+ const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['polar','Polar'],['targets','Targets'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
  const state=A.slab={view:'overview',filter:{steady:true},polar:'day',perf:{mode:'Upwind',by:'Tack'},xy:{x:'abs_heel',y:'VMG%',mode:'Upwind',by:'Tack'},pol:{hide:{}}};
  const help=t=>h('p',{class:'muted'},t),redraw=()=>show('season'),uniq=a=>[...new Set(a)].sort();
  const activeDays=()=>A.S.days.filter(d=>!A.sOff.has(d.id));
@@ -7977,11 +8077,70 @@ const SeasonLab=(()=>{
   for(const r of rows)st.hide[r.tws]??=!sailed.has(r.tws);
   function draw(){const r=drawPolar(cv,{hide:st.hide,rows,ps:s.ps});leg.replaceChildren(...r.tw.map(w=>h('button',{type:'button',class:'lg'+(st.hide[w]?' off':''),'aria-pressed':String(!st.hide[w]),onclick:()=>{st.hide[w]=!st.hide[w];draw();}},h('i',{style:'background:'+r.col(w)}),'TWS '+w)));}
   draw();
-  const best=SL.learnTargets(s.ps),delta=(a,b,d=1)=>fin(a)&&fin(b)?(a-b>=0?'+':'')+(a-b).toFixed(d):'–';
-  c.append(card('Wat jullie varen tegen de target',best.length?table(['Koers','TWS','Fases','Dagen','Target TWA','Beste TWA','Δ','Target BSP','Beste BSP','Δ','Beste VMG','Helling'],best.map(t=>{
-   const n=new Set(s.ps.filter(p=>p.mode===t.mode&&Math.abs(p.v.TWS-t.tws)<=1).map(p=>p.sessionId)).size;
-   return [{t:NAME[t.mode],c:'b'},t.tws,t.n,n,f1(t.tTwa),{t:f1(t.twa),c:'b'},delta(t.twa,t.tTwa),f1(t.tBsp,2),{t:f1(t.bsp,2),c:'b'},delta(t.bsp,t.tBsp,2),f1(t.vmg,2),f1(t.heel)];}),'num'):help('Nog geen windsterkte met minstens 10 fases op één koers.'),
-   help('Beste is de mediaan van het kwart fases met de hoogste VMG. Dat kwart had vaak ook net wat meer wind, dus lees het als bovengrens en pas targets pas aan als het op meerdere dagen terugkomt.')));
+  c.append(bar(h('button',{type:'button',class:'primary',onclick:()=>open('targets')},'Targetvoorstel bekijken')));
+ }
+
+ /* ---- targets: what this boat sails, set against the polar it started with ---- */
+ const LEVEL={good:['Sterk','ok'],fair:['Redelijk',''],thin:['Dun','low'],none:['Geen data','muted']};
+ function basePolar(s){
+  if(s.chosen)return {name:s.chosen.name,rows:s.chosen.rows};
+  const b=WF.library.boats.find(b=>b.name===(state.filter.boat||s.boats[0]));if(b?.polar)return {name:b.polarName||'Bootpolar',rows:b.polar.rows};
+  const d=s.days.filter(d=>d.recipe?.polarRows?.length).at(-1);return d?{name:d.polar||'Polar '+d.date,rows:d.recipe.polarRows}:null;
+ }
+ function targets(c,s){
+  const base=basePolar(s);
+  if(!base){c.append(card('Targetvoorstel',help('Er is nog geen polar om mee te beginnen. Een ORC-polar is genoeg: voeg die toe bij je boot, dan zie je hier wat jullie echt varen.'),bar(h('button',{type:'button',class:'primary',onclick:()=>show('boat')},'Naar de boot'))));return;}
+  if(s.boats.length>1&&!state.filter.boat){c.append(card('Targetvoorstel',help('Kies eerst één boot bij Boot. Targets van verschillende boten horen niet in één tabel.')));return;}
+  const P=SL.makePolar(base.rows,'file'),rows=SL.targetAdvice(s.ps,P),boatName=state.filter.boat||s.boats[0],owner=WF.library.boats.find(b=>b.name===boatName);
+  const key=SL.polarKey(base.rows)+'|'+JSON.stringify(state.filter)+'|'+s.ps.length+'|'+s.days.map(d=>d.id).join();
+  if(state.tg?.key!==key)state.tg={key,rows:{}};
+  const id=r=>r.mode+r.tws,edits=state.tg.rows,vmg=(a,b)=>Math.abs(b*Math.cos(a*Math.PI/180)),r1=(v,d)=>+v.toFixed(d);
+  // Take over what several days agree on; a single day is shown but waits for a decision.
+  const pickOf=r=>edits[id(r)]??={use:(r.level==='good'||r.level==='fair')&&(Math.abs(r.gain)>=.5||Math.abs(r.twa-r.now.twa)>=.5),twa:r1(r.twa,1),bsp:r1(r.bsp,2)};
+  const sailed=rows.filter(r=>r.days),days=new Set(sailed.flatMap(r=>r.points.map(p=>p.day))).size;
+  if(!sailed.length){c.append(card('Targetvoorstel',help('Nog te weinig stabiele fases aan of voor de wind. Per windsterkte zijn minstens drie rustige stukken op dezelfde boeg op één dag nodig.')));return;}
+  const count=h('strong'),err=h('p',{class:'range-error',role:'alert'}),picks=()=>rows.filter(r=>r.days&&pickOf(r).use).map(r=>({mode:r.mode,tws:r.tws,twa:pickOf(r).twa,bsp:pickOf(r).bsp}));
+  const make=()=>SL.applyTargets(base.rows,picks()),stamp=()=>new Date().toISOString().slice(0,10),fileName=()=>'targets-'+boatName.replace(/[^\w-]+/g,'_')+'-'+stamp()+'.txt';
+  const save=h('button',{type:'button',class:'primary',id:'targets-save',onclick:async()=>{
+   err.textContent='';save.disabled=true;
+   try{
+    const next=make(),n=picks().length;
+    owner.polarHistory=[...(owner.polarHistory||[]),...(owner.polar?[{name:owner.polarName||'Bootpolar',rows:SL.copy(owner.polar.rows),until:Date.now()}]:[])].slice(-10);
+    owner.polar={rows:next,src:'file'};owner.polarName='Targets '+stamp();owner.revision++;owner.updated=Date.now();
+    WF.touch();await WF.persist();state.polar='day';show('season');banner(n+' targets opgeslagen in de polar van '+boatName+'. Nieuwe sessies gebruiken die. De vorige polar kun je bij Boten terugzetten.');
+   }catch(e){err.textContent='Opslaan mislukt: '+e.message;save.disabled=false;}
+  }},'Opslaan als bootpolar');
+  const out=h('button',{type:'button',id:'targets-export',onclick:()=>dl(fileName(),SL.targetPolarText(make()))},'Exporteren voor Expedition');
+  const refresh=()=>{const n=picks().length;count.textContent=n+(n===1?' target gekozen':' targets gekozen');save.disabled=!n||!owner;out.disabled=!n;};
+  c.append(card('Targetvoorstel',help('Wat jullie zelf halen tegenover '+base.name+', uit '+days+(days===1?' dag':' dagen')+'. Per dag telt het beste derde van de stukken van ongeveer twee minuten. Beide boegen wegen even zwaar, en elke dag met genoeg data ook.'),
+   days<3?h('p',{class:'wf-notice'},'Dit is nog weinig data. Met drie of meer dagen in dezelfde wind wordt het voorstel een stuk betrouwbaarder.'):null,
+   bar(count,save,out),err));
+  const skew=sailed.filter(r=>r.days>=2&&Math.abs(r.tackGap)>=4);
+  if(skew.length)c.append(h('p',{class:'wf-notice',id:'targets-skew'},'Bij '+skew.map(r=>NAME[r.mode].toLowerCase()+' '+r.tws+' kn').join(', ')+' verschilt de windhoek tussen BB en SB 4° of meer. Dat wijst op de windkalibratie of op golven. Controleer die voordat je de hoek overneemt.'));
+  for(const mode of ['Upwind','Downwind']){
+   const all=rows.filter(r=>r.mode===mode),own=all.filter(r=>r.days);if(!own.length)continue;
+   const lo=own[0].tws,hi=own.at(-1).tws,shown=all.filter(r=>r.tws>=lo-2&&r.tws<=hi+2),cells=[h('canvas',{'aria-label':'Windhoek per windsterkte'}),h('canvas',{'aria-label':'VMG ten opzichte van de polar per windsterkte'})];
+   const dayValue=(r,p,k)=>k==='pct'?p.vmg/r.now.vmg*100:p[k];
+   const draw=()=>[['twa','TWA (°)',r=>r.now.twa,r=>pickOf(r).twa,1],['pct','VMG t.o.v. polar (%)',()=>100,r=>vmg(pickOf(r).twa,pickOf(r).bsp)/r.now.vmg*100,1]].forEach(([k,yl,now,next,d],i)=>{
+    const ys=shown.flatMap(r=>[now(r),...(r.days?[next(r)]:[]),...r.points.map(p=>dayValue(r,p,k))]),pad=(Math.max(...ys)-Math.min(...ys))*.08||1;
+    const g=plot(cells[i],{xr:[shown[0].tws-.5,shown.at(-1).tws+.5],yr:[Math.min(...ys)-pad,Math.max(...ys)+pad],xl:'TWS (kn)',yl,h:230});
+    g.line(shown.map(r=>[r.tws,now(r)]),css('--muted'),2);g.line(own.map(r=>[r.tws,next(r)]),css('--s1'),2.5);
+    for(const r of own){for(const p of r.points)g.dot(r.tws,dayValue(r,p,k),alpha(css('--s2'),.7),s.days.find(x=>x.id===p.day)?.date+' · '+f1(dayValue(r,p,k),d),null,false,3);g.dot(r.tws,next(r),css('--s1'),'Voorstel '+f1(next(r),d),null,false,5);}
+   });
+   const line=r=>{
+    const e=pickOf(r),change=h('td'),show1=()=>{const v=(vmg(e.twa,e.bsp)/r.now.vmg-1)*100;change.textContent=(v>=0?'+':'')+f1(v,1)+'%';};show1();
+    const input=(k,min,max,step,label)=>h('input',{type:'number',min,max,step,value:e[k],'aria-label':label+' '+NAME[mode].toLowerCase()+' '+r.tws+' kn',onchange:ev=>{const v=+ev.target.value;if(ev.target.value===''||!(v>=min&&v<=max)){ev.target.value=e[k];return;}e[k]=v;e.use=true;box.checked=true;show1();draw();refresh();}});
+    const box=h('input',{type:'checkbox',checked:e.use?'':null,'aria-label':'Overnemen '+NAME[mode].toLowerCase()+' '+r.tws+' kn',onchange:ev=>{e.use=ev.target.checked;refresh();}});
+    const [name,cls]=LEVEL[r.level];
+    return h('tr',{},h('td',{},box),h('td',{class:'b'},r.tws),h('td',{},f1(r.now.twa,1)),h('td',{},input('twa',mode==='Upwind'?25:95,mode==='Upwind'?85:180,.5,'TWA')),h('td',{},f1(r.now.bsp,2)),h('td',{},input('bsp',.5,40,.05,'BSP')),change,h('td',{},f1(r.heel,0)),h('td',{},r.days),h('td',{class:cls,title:r.phases+' fases, spreiding tussen dagen '+(fin(r.sdPct)?f1(r.sdPct,1)+'% VMG en '+f1(r.sdTwa,1)+'°':'onbekend')},name));
+   };
+   const t=table(['Overnemen','TWS','TWA nu','TWA voorstel','BSP nu','BSP voorstel','VMG','Helling','Dagen','Zekerheid'],[],'num');t.querySelector('tbody').append(...own.map(line));
+   c.append(card(NAME[mode],legend([[css('--muted'),'Polar nu'],[css('--s1'),'Voorstel'],[css('--s2'),'Per dag']]),h('div',{class:'grid2 target-charts'},...cells.map(x=>h('div',{},x))),h('div',{class:'target-table'},t)));draw();
+  }
+  refresh();
+  c.append(card('Hoe lees je dit',help('Sterk: minstens vier dagen die elkaar bevestigen. Redelijk: twee of drie dagen, of dagen die nogal verschillen. Dun: één dag, of dagen die elkaar tegenspreken; die staan standaard uit. Hoe minder dagen, hoe dichter het voorstel bij de huidige polar blijft.'),
+   help('Een voorstel laat zien wat jullie halen, niet wat de boot maximaal kan. Als jullie steeds te hoog of te laag varen, ziet de app dat niet. Probeer daarom af en toe bewust een andere hoek en kijk of de VMG beter wordt.'),
+   help('De snelheid is door het water. Een fout in de snelheids- of windkalibratie komt dus ook in de targets terecht.')));
  }
  function render(overview){
   const c=pane('season'),empty=!A.SP.length;
@@ -7995,6 +8154,7 @@ const SeasonLab=(()=>{
   scoped(s.ps,()=>{
    if(state.view==='perf')perf(c,s);
    else if(state.view==='polar')polar(c,s);
+   else if(state.view==='targets')targets(c,s);
    else xyView(c,state.xy,redraw,{filters:[],title:'XY-grafiek · seizoen',names:L});
    if(state.view==='xy')for(const [id,names]of [['xy-mode',{All:'Alle',Upwind:NAME.Upwind,Downwind:NAME.Downwind,Reaching:NAME.Reaching}],['xy-by',{Tack:'Boeg',Sails:'Zeilen','Race leg':'Rak',Mode:'Koers','TWS bin':'Windsterkte',Day:'Dag'}]])for(const o of $('#'+id).options)o.textContent=names[o.value]||o.textContent;
   });
