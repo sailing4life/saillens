@@ -1083,6 +1083,18 @@ function parseEvents(text) {
   out.events.sort((a, b) => a.tl - b.tl);
   return out;
 }
+/* The manoeuvres RaceReplay stored with an event file: the averaging windows set per turn, and which turns were rejected and why. */
+function fileTurns(ev) {
+  const blk = ((ev && ev.xml || '').match(/<tackjibes[\s\S]*?<\/tackjibes>/) || [''])[0], out = [];
+  const seconds = (v, d) => fin(+v) && +v >= 0 && +v <= 180 && v !== '' && v != null ? Math.round(+v) : d;
+  blk.replace(/<tackjibe\s+([^>]*?)\/?>/g, (m, a) => {
+    const o = attrs(a), tl = parseTime(o.datetime); if (!fin(tl)) return m;
+    const msg = o.errmsg || '', why = [[/unselected by user/i, 'uitgezet in RaceReplay'], [/no sails up/i, 'geen zeilen op'], [/only mainsail/i, 'alleen grootzeil'], [/outside the TWA/i, 'andere koers voor en na de draai'], [/too close/i, 'te dicht op een andere manoeuvre']].filter(x => x[0].test(msg)).map(x => x[1]);
+    out.push({ tl, type: /^true$/i.test(o.istack) ? 'Tack' : 'Gybe', valid: /^true$/i.test(o.isvalidperf) && !/^true$/i.test(o.isdeleted), before: seconds(o.timebefore, 20), after: seconds(o.timeafter, 46), avg: Math.max(5, seconds(o.avgtime, 30)), why: why.join(', ') || 'afgekeurd in RaceReplay' });
+    return m;
+  });
+  return out;
+}
 function sailLabel(attr) { const p = attr.split(';').map(s => s.trim()); const hs = [p[3], p[1], p[2]].filter(Boolean); return hs.length ? (/\(\d+\)$/.test(p[0]) ? p[0]+'/' : '') + hs.join('/') : (p[0] ? p[0] + ' only' : 'None'); }
 
 /* ---------- polar ---------- */
@@ -1370,12 +1382,31 @@ function process(raw, opt) {
   // manoeuvres
   const sgn = new Int8Array(n); for (let i = i0; i < i1; i++) { let s = 0; for (let k = -2; k <= 2; k++) { const v = TWA[i + k]; if (fin(v)) s += v >= 0 ? 1 : -1; } sgn[i] = s >= 0 ? 1 : -1; }
   const win = (a, lo, hi, f) => { lo = Math.max(i0, lo); hi = Math.min(i1, hi); return hi > lo ? f(a.subarray(lo, hi)) : NaN; };
+  const turnToI = tl => Math.round((tl - cfg.evOff * 36e5 + logOffset(raw, cfg) * 36e5 + (cfg.evShiftSec || 0) * 1000 - raw.t0) / 1000);
+  const recorded = cfg.useEvents ? fileTurns(opt.events).map(t => ({ ...t, i: turnToI(t.tl) })) : [];
+  const fileTurn = (i, type) => recorded.filter(t => t.type === type && Math.abs(t.i - i) <= 5).sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i))[0];
+  function turnExcluded(i, type, b0, b1, a0, a1) {
+    if (L.sail[i] >= 0 && / only$/.test(L.sailNames[L.sail[i]])) return 'alleen grootzeil';
+    if (b0 < i0 || a1 > i1) return undefined;
+    const ref = mean(aT.subarray(b0, b1)), tol = type === 'Tack' ? 15 : 20; if (!fin(ref)) return undefined;
+    let out = 0; for (let k = a0; k < a1; k++) if (!(Math.abs(aT[k] - ref) <= tol)) out++;
+    return out > (a1 - a0) * 0.25 ? 'andere koers voor en na de draai' : undefined;
+  }
   function measureTurn(i,type,outgoing) {
     const m = { i, type, to: outgoing > 0 ? 'Stbd' : 'Port', tws: win(TWS, i - 30, i + 30, mean), bspIn: win(BSP,i-25,i-5,mean), bspMin: win(BSP, i - 5, i + 25, a => Math.min(...a)), bspOut: win(BSP, i + 30, i + 45, mean), sail: L.sail[i] };
     /* distance lost, the way RaceReplay measures it: VMG along the wind axis (BSP and heading against the mean TWD of the reference
        window), compared with the steady 30 s before (ending 20 s ahead of the turn) up to the turn, and with the steady 30 s after
-       (16 to 46 s past the turn) from the turn on. Not measured when another manoeuvre falls inside those windows. */
-    const TB = 20, TA = 46, AV = 30, wB = i - TB - AV, wA = i + TA;
+       (16 to 46 s past the turn) from the turn on. RaceReplay lets the navigator move those windows per turn: an event file that
+       holds them decides. Not measured when another manoeuvre falls inside the windows, or when the boat sails another angle after
+       the turn than before it: bearing away to a mark would otherwise count as distance won. */
+    const rec = fileTurn(i, type);
+    const TB = rec?.valid ? rec.before : 20, TA = rec?.valid ? rec.after : 46, AV = rec?.valid ? rec.avg : 30, wB = i - TB - AV, wA = i + TA;
+    m.before = TB; m.after = TA;
+    if (rec) { m.fromFile = true; if (!rec.valid) { m.excluded = rec.why; return turnRate(m); } }
+    else {
+      m.excluded = turnExcluded(i, type, wB, i - TB, wA - AV, wA);
+      if (m.excluded) return turnRate(m); delete m.excluded;
+    }
     if (ch.TWD && ch.HDG && wB >= i0 && wA <= i1) {
       const tB = cmean(ch.TWD.subarray(wB, i - TB)), tA = cmean(ch.TWD.subarray(wA - AV, wA)), s = type === 'Tack' ? 1 : -1;
       const vw = (k, tw) => s * BSP[k] * Math.cos((ch.HDG[k] - tw) * D2R), avg = (f, lo, hi) => { let q = 0, cnt = 0; for (let k = lo; k < hi; k++) { const x = f(k); if (fin(x)) { q += x; cnt++; } } return cnt > (hi - lo) * 0.8 ? q / cnt : NaN; };
@@ -1383,6 +1414,10 @@ function process(raw, opt) {
       if (vb > 0.5 && va > 0.5) { let loss = 0; for (let k = i - TB; k < i; k++) if (fin(vw(k, tB))) loss += (vb - vw(k, tB)) * 0.5144; for (let k = i; k < wA - AV; k++) if (fin(vw(k, tA))) loss += (va - vw(k, tA)) * 0.5144; m.loss = loss; m.vb = vb; m.va = va; m.twB = tB; m.twA = tA; m.vmgRef = (vb + va) / 2;
         if (ch.COG && ch.SOG) { const vg = (k, tw) => s * ch.SOG[k] * Math.cos((ch.COG[k] - tw - magVar) * D2R), gb = avg(k => vg(k, tB), wB, i - TB), ga = avg(k => vg(k, tA), wA - AV, wA); if (fin(gb) && fin(ga)) { let lg = 0; for (let k = i - TB; k < i; k++) if (fin(vg(k, tB))) lg += (gb - vg(k, tB)) * 0.5144; for (let k = i; k < wA - AV; k++) if (fin(vg(k, tA))) lg += (ga - vg(k, tA)) * 0.5144; m.lossGps = lg; } } }
     }
+    return turnRate(m);
+  }
+  function turnRate(m) {
+    const i = m.i;
     if (ch.HDG) { let mx = 0; for (let k = Math.max(i0 + 3, i - 12); k < Math.min(i1, i + 15); k++) { const r = Math.abs(w180(ch.HDG[k] - ch.HDG[k - 3])) / 3; if (r > mx) mx = r; } m.rate = mx; m.angle = Math.abs(w180(win(ch.HDG, i + 20, i + 35, cmean) - win(ch.HDG, i - 30, i - 10, cmean)));  }
     return m;
   }
@@ -1409,7 +1444,7 @@ function process(raw, opt) {
     mans.push(turn);
   }
   mans.sort((a,b)=>a.i-b.i);
-  for (const m of mans) if (mans.some(o => o !== m && o.i > m.i - 50 && o.i < m.i + 46)) { m.crowded = true; delete m.loss; delete m.lossGps; }
+  for (const m of mans) if (!m.fromFile && !m.excluded && mans.some(o => o !== m && o.i > m.i - 50 && o.i < m.i + 46)) { m.crowded = true; m.excluded = 'te dicht op een andere manoeuvre'; delete m.loss; delete m.lossGps; }
   const formulaDiagnostics = opt.formulas?.length ? SL.evaluateFormulas(ch, opt.originalChannels || raw.ch, opt.formulas, n) : [];
   for (const q of formulaDiagnostics) if (q.missing.length) warn.push(q.name + ': ontbrekende kanalen ' + q.missing.join(', '));
   const formulaAngles = new Set((opt.formulas || []).filter(d => d.type === 'angle').map(d => d.name));
@@ -1714,7 +1749,7 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
 
@@ -3197,6 +3232,85 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
     return {names:[...names],mixed:names.size>1||rows.size>1};
   }
   Object.assign(SL,{steadyAverage,seasonSelect,retarget,withinDayCorr,polarKey,dayPolars});
+})();
+
+'use strict';
+/* RaceReplay's phase table as shown on screen or saved to Excel: one row per phase, a whole season in one sheet. No DOM. */
+(() => {
+  const fin=Number.isFinite;
+  const isPhaseTable=header=>['Tack','StartTime','Duration','TWS','TWA','BSP'].every(k=>header.includes(k));
+  function seconds(v){
+    const s=String(v??'').trim(),p=s.split(':').map(Number);
+    if(p.length===2&&p.every(fin))return p[0]*60+p[1];
+    if(p.length===3&&p.every(fin))return p[0]*3600+p[1]*60+p[2];
+    const x=SL.csvNumber(s);if(!fin(x)||x<=0)return NaN;
+    // Excel turns 00:30 into a fraction of a day, read as hours:minutes or as minutes:seconds.
+    if(x<1){const d=x*86400;return Math.round(d<=900?d:x*1440);}
+    return x;
+  }
+  const quote=v=>{const s=v==null?'':String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const toCsv=rows=>rows.map(r=>r.map(quote).join(',')).join('\n')+'\n';
+  /* Rewrites the table as the T_Phase export, so there is one route into the season. */
+  function phaseTableCsv(rows,boat){
+    const at=rows.findIndex(r=>isPhaseTable(r.map(x=>String(x??'').trim())));if(at<0)return null;
+    const head=rows[at].map(x=>String(x??'').trim()),out=[['StartDateTime','Duration','BoatName','PhaseTypeStr','SailingModeStr','PhaseTackStr','RaceNum','RaceLegNum','Headsail','TWS','TWA','TWD','BSP','SOG','COG','HDG','HEEL','VMG','BSPpol%','BSP_trg%','BSP_trg','VMG%']],seen=new Set();
+    for(const r of rows.slice(at+1)){
+      const g=k=>{const i=head.indexOf(k);return i<0?'':r[i];},n=k=>SL.csvNumber(g(k)),tack=String(g('Tack')||''),dur=seconds(g('Duration')),start=String(g('StartTime')??'').trim();
+      if(!start||!fin(SL.parseTime(start))||!(dur>0))continue;
+      const key=start+'|'+dur+'|'+tack;if(seen.has(key))continue;seen.add(key);
+      const twa=Math.abs(n('TWA')),bsp=n('BSP'),hdg=n('HDG'),port=/port/i.test(tack),leg=/^R(\d+)L(\d+)$/i.exec(String(g('RaceLeg')||'').trim());
+      const mode=/\/up/i.test(tack)?'Upwind':/\/dn/i.test(tack)?'Downwind':/\/r/i.test(tack)?(twa<100?'Reaching':'BroadReaching'):'';
+      const ratio=n('tgBsp%'),v=x=>fin(x)?x:'';
+      out.push([start,dur,boat||'Boat',String(g('Type')||''),mode,port?'Port':'Stbd',leg?leg[1]:0,leg?leg[2]:0,g('Sails')||'',v(n('TWS')),v(twa),v(SL.w360(hdg+(port?-twa:twa))),v(bsp),v(n('SOG')),v(n('COG')),v(hdg),v(n('HEEL')),v(Math.abs(bsp*Math.cos(twa*Math.PI/180))),v(n('Pol%')),v(ratio),ratio>0?v(bsp/ratio*100):'',v(n('Vmg%'))]);
+    }
+    return out.length>1?toCsv(out):null;
+  }
+  /* A sheet copied from Excel, a CSV of it, or the text as it came: anything that is not a phase table passes through untouched. */
+  function seasonCsv(text,boat){
+    if(/^\s*\{/.test(text.replace(/^\uFEFF/,'')))return text;
+    const top=text.slice(0,20000);if(!/StartTime/.test(top)||/StartDateTime/.test(top))return text;
+    const from=text.split(/\r?\n/).findIndex(l=>/StartTime/.test(l)),body=text.split(/\r?\n/).slice(from).join('\n');
+    return phaseTableCsv([...SL.csvRows(body)],boat)||text;
+  }
+  async function inflate(bytes){return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());}
+  async function unzip(buffer,want){
+    const b=new Uint8Array(buffer),d=new DataView(b.buffer,b.byteOffset,b.byteLength),out={};let e=b.length-22;
+    while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;
+    if(e<0)throw new Error('Dit is geen leesbaar Excel-bestand (.xlsx).');
+    let p=d.getUint32(e+16,true);
+    for(let k=d.getUint16(e+10,true);k>0;k--){
+      if(d.getUint32(p,true)!==0x02014b50)throw new Error('Het Excel-bestand is beschadigd.');
+      const method=d.getUint16(p+10,true),size=d.getUint32(p+20,true),full=d.getUint32(p+24,true),nl=d.getUint16(p+28,true),at=d.getUint32(p+42,true),name=new TextDecoder().decode(b.subarray(p+46,p+46+nl));
+      p+=46+nl+d.getUint16(p+30,true)+d.getUint16(p+32,true);
+      if(!want(name))continue;
+      if(full>200e6)throw new Error('Het Excel-bestand is te groot.');
+      const from=at+30+d.getUint16(at+26,true)+d.getUint16(at+28,true),raw=b.subarray(from,from+size);
+      if(method!==0&&method!==8)throw new Error('Het Excel-bestand gebruikt een onbekende compressie.');
+      out[name]=new TextDecoder().decode(method?await inflate(raw):raw);
+    }
+    return out;
+  }
+  const xmlText=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(x?)([0-9a-f]+);/gi,(m,x,c)=>String.fromCodePoint(parseInt(c,x?16:10))).replace(/&amp;/g,'&');
+  const runs=s=>[...s.replace(/<rPh[\s\S]*?<\/rPh>/g,'').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>xmlText(m[1])).join('');
+  /* Every sheet as rows of plain values; dates stay Excel serial numbers. */
+  async function xlsxSheets(buffer){
+    const f=await unzip(buffer,n=>/^xl\/(sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(n)),shared=[...(f['xl/sharedStrings.xml']||'').matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>runs(m[1]));
+    return Object.keys(f).filter(n=>/worksheets/.test(n)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})).map(n=>[...f[n].matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g)].map(m=>{
+      const row=[];
+      for(const c of m[1].matchAll(/<c(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/c>)/g)){
+        const ref=/\br="([A-Z]+)/.exec(c[1]||''),type=(/\bt="(\w+)"/.exec(c[1]||'')||[])[1],i=ref?[...ref[1]].reduce((a,x)=>a*26+x.charCodeAt(0)-64,0)-1:row.length,raw=(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(c[2]||'')||[])[1];
+        if(i>16383)continue;
+        row[i]=type==='s'?shared[+raw]??'':type==='inlineStr'?runs(c[2]||''):raw==null?'':xmlText(raw);
+      }
+      return Array.from(row,x=>x??'');
+    }));
+  }
+  async function readSeasonFile(file,boat){
+    if(!/\.xlsx$/i.test(file.name))return seasonCsv(await file.text(),boat);
+    for(const rows of await xlsxSheets(await file.arrayBuffer())){const csv=phaseTableCsv(rows,boat);if(csv)return csv;}
+    throw new Error(file.name+': geen fasetabel gevonden. Nodig zijn de kolommen Tack, StartTime, Duration, TWS, TWA en BSP.');
+  }
+  Object.assign(SL,{phaseTableCsv,seasonCsv,xlsxSheets,readSeasonFile});
 })();
 
 'use strict';
@@ -5273,6 +5387,8 @@ function seasonChanged(save) {
   A.sOff = A.sOff || new Set(); A.SP = SL.seasonPool({ days: A.S.days.filter(d => !A.sOff.has(d.id)) }); A.SK = new Set(); A.S.days.forEach(d => { if (!A.sOff.has(d.id)) d.keys.forEach(k => A.SK.add(k)); }); if (A.SK.has('AWA')) A.SK.add('absAWA'); A.ml = {}; A.dayCal = new Map();
   if (save !== false) saveSeasonSnapshot();
 }
+/* A phase table does not name its boat. */
+const seasonBoat = () => meta().boat || (A.S.days.length ? A.S.days[A.S.days.length - 1].boat : '') || 'Boat';
 function seasonImport(text, name) {
   if (!/^\uFEFF?\s*\{/.test(text.slice(0, 50)) && /DistanceLost_m/.test(text.slice(0, 3000).split('\n')[0])) { const r = SL.seasonMergeMans(A.S, SL.seasonFromTackCsv(text)); seasonChanged(); banner(`${name}: ${r.n} tacks and gybes added to the season` + (r.miss ? `; ${r.miss} skipped because their day is not in the season yet (import the phases first).` : '.'), !r.n); return; }
   let days, importedName; if (/^\s*\{/.test(text.replace(/^\uFEFF/, ''))) { const o = JSON.parse(text.replace(/^\uFEFF/, '')); if (o.app !== 'SailLens' || !Array.isArray(o.days) || (o.version != null && ![1, 2].includes(o.version))) throw new Error('Unsupported SailLens season file.'); days = o.days; importedName = o.name; } else days = SL.seasonFromPhaseCsv(text);
@@ -5308,12 +5424,12 @@ async function addDays(files) {
       SL.seasonMerge(A.S, [rec]); added++; out.push(`${rec.date} (${rec.phases.length} phases${ev ? '' : ', no event file'})`); } catch (e) { bad.push(lg.name + ' (' + e.message + ')'); } }
   seasonChanged(); banner(`${added} day(s) added: ${out.join(', ')}.` + (bad.length ? ' Not used: ' + bad.join(', ') + '.' : ''), !added);
 }
-async function openSeasonFile() { if (window.showOpenFilePicker) { try { const [fh] = await window.showOpenFilePicker({ types: [{ description: 'SailLens season or RaceReplay phase export', accept: { 'application/json': ['.json'], 'text/csv': ['.csv'] } }] }); const f = await fh.getFile(), t = await f.text(); seasonImport(t, f.name); show('season'); } catch (e) { if (e.name !== 'AbortError') banner(e.message, true); } } else $('#s-file').click(); }
+async function openSeasonFile() { if (window.showOpenFilePicker) { try { const [fh] = await window.showOpenFilePicker({ types: [{ description: 'SailLens season or RaceReplay phase export', accept: { 'application/json': ['.json'], 'text/csv': ['.csv', '.txt'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); const f = await fh.getFile(), t = await SL.readSeasonFile(f, seasonBoat()); seasonImport(t, f.name); show('season'); } catch (e) { if (e.name !== 'AbortError') banner(e.message, true); } } else $('#s-file').click(); }
 async function saveSeasonFile() { const name = (A.S.name || 'season').replace(/[^\w-]+/g, '_') + '.saillens.json'; if (window.showSaveFilePicker) { try { A.fh = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'SailLens season', accept: { 'application/json': ['.json'] } }] }); await saveSeasonSnapshot(); show('season'); } catch (e) { if (e.name !== 'AbortError') banner(e.message, true); } } else dl(name, JSON.stringify(A.S)); }
 function dayCal(d) { A.dayCal = A.dayCal || new Map(); if (!A.dayCal.has(d.id)) A.dayCal.set(d.id, calAll(SL.seasonPool({ days: [d] }), d.magVar || 0)); return A.dayCal.get(d.id); }
 R.season = () => {
   const c = pane('season'), S = A.S, st = A.sst = A.sst || { binVar: 'BSPpol%', xmode: 'Upwind', clear: false }, on = S.days.filter(d => !A.sOff.has(d.id)), nPh = on.reduce((s, d) => s + d.phases.length, 0);
-  const fin0 = h('input', { type: 'file', id: 's-file', hidden: '', accept: '.json,.csv', onchange: async e => { const f = e.target.files[0]; if (f) { try { seasonImport(await f.text(), f.name); } catch (x) { banner(x.message, true); } show('season'); } } });
+  const fin0 = h('input', { type: 'file', id: 's-file', hidden: '', accept: '.json,.csv,.txt,.xlsx', onchange: async e => { const f = e.target.files[0]; if (f) { try { seasonImport(await SL.readSeasonFile(f, seasonBoat()), f.name); } catch (x) { banner(x.message, true); } show('season'); } } });
   c.append(h('div', { class: 'kpis' }, kpi('Sessies', on.length, '', S.days.length !== on.length ? S.days.length + ' in bestand' : (S.days.length ? S.days[0].date + ' → ' + S.days[S.days.length - 1].date : 'leeg')), kpi('Fases', nPh.toLocaleString()), kpi('Upwind VMG%', f1(SL.mean(A.SP.filter(p => p.mode === 'Upwind').map(p => p.v['VMG%']))), '%'), kpi('Downwind VMG%', f1(SL.mean(A.SP.filter(p => p.mode === 'Downwind').map(p => p.v['VMG%']))), '%'), kpi('Manoeuvres', on.reduce((s, d) => s + (d.mans || []).length, 0))));
   c.append(card('Seizoensbestand',
     h('div', { class: 'bar' }, field('Seizoensnaam', h('input', { type: 'text', id: 's-name', value: S.name, style: 'width:220px', onchange: e => { S.name = e.target.value; seasonChanged(); } })),
@@ -5587,8 +5703,9 @@ R.home = () => {
 /* ---------------- Manoeuvres ---------------- */
 R.man = () => {
   const c = pane('man'), st = A.mnst = A.mnst || { type: 'Tack' }, all = allMans().filter(x => x.type === st.type), mans = all.filter(x => fin(x.loss)), go = x => x.i != null ? { class: 'click', onclick: () => { A.cur = x.i; show('chart'); } } : {};
+  const excluded = () => { const out = all.filter(x => x.excluded); if (!out.length) return null; return card('Niet meegeteld', h('p', { class: 'muted' }, 'Deze manoeuvres zijn wel gevaren, maar hebben geen eerlijk verlies.'), table(['Tijd', 'Naar', 'TWS', 'Reden'], out.map(x => { const row = [x.lab, x.to, f1(x.tws), x.excluded]; row._attrs = go(x); return row; }))); };
   c.append(bar(field('Manoeuvre', sel('mn-type', ['Tack', 'Gybe'], st.type, v => { st.type = v; R.man(); })), season() ? filterBar(() => R.man()).slice(0, 1) : null));
-  if (!mans.length) { c.append(card(null, h('p', { class: 'muted' }, all.length ? 'These manoeuvres have no measured loss: that needs COG, SOG and TWD, and steady sailing before and after.' : `No ${st.type.toLowerCase()}s found.`))); return; }
+  if (!mans.length) { c.append(card(null, h('p', { class: 'muted' }, all.length ? 'Geen van deze manoeuvres heeft een gemeten verlies. Daarvoor zijn heading en TWD nodig, en een stabiele koers voor en na de draai.' : `Geen ${st.type.toLowerCase()}s gevonden.`)), excluded()); return; }
   const ls = mans.map(x => x.loss), md = SL.median(ls), best = mans.reduce((a, x) => x.loss < a.loss ? x : a), worst = mans.reduce((a, x) => x.loss > a.loss ? x : a);
   c.append(h('div', { class: 'kpis' }, kpi(st.type === 'Tack' ? 'Tacks' : 'Gybes', mans.length), kpi('Median loss', f1(md, 0), 'm'), kpi('Best', f1(best.loss, 0), 'm', best.lab), kpi('Worst', f1(worst.loss, 0), 'm', worst.lab), kpi('Slowest point', f1(SL.median(mans.filter(x => x.bspMin != null && x.bspIn > 0).map(x => x.bspMin / x.bspIn * 100)), 0), '%', 'of speed going in'), kpi('Peak turn rate', f1(SL.median(mans.map(x => x.rate))), '°/s', 'median')));
   if (!season()) { const tr = SL.manTraces(A.D).filter(t => t.m.type === st.type && fin(t.m.loss) && all.some(m=>m.i===t.m.i)), s1 = card('Through the ' + st.type.toLowerCase()); c.append(s1);
@@ -5607,8 +5724,8 @@ R.man = () => {
   if (mans.length >= 6) p.line(SL.fitTrend(xs2, ls, trendCfg().type === 'None' ? 'Local (smooth)' : trendCfg().type, 20), css('--ink'), 2);
   const by = k => { const o = {}; mans.forEach(x => { const key = k(x); (o[key] = o[key] || []).push(x.loss); }); return Object.keys(o).sort().map(key => [{ t: key, c: 'b' }, o[key].length, f1(SL.median(o[key]), 0), f1(Math.min(...o[key]), 0), f1(Math.max(...o[key]), 0)]); };
   s2.append(h('div', { class: 'cols' }, h('div', {}, h('h4', {}, 'By direction'), table(['', 'Count', 'Median m', 'Best', 'Worst'], by(x => 'onto ' + x.to.toLowerCase()), 'num')), h('div', {}, h('h4', {}, 'By wind'), table(['', 'Count', 'Median m', 'Best', 'Worst'], by(x => x.tws < 8 ? 'under 8 kn' : x.tws < 12 ? '8–12 kn' : x.tws < 16 ? '12–16 kn' : 'over 16 kn'), 'num')), h('div', {}, h('h4', {}, 'By sail'), table(['', 'Count', 'Median m', 'Best', 'Worst'], by(x => (typeof x.sail === 'string' ? x.sail : x.sail >= 0 && A.D ? A.D.L.sailNames[x.sail] : '-') || '-'), 'num'))),
-    h('p', { class: 'muted' }, 'Loss is measured the way RaceReplay does it: VMG along the wind axis from boat speed and heading, set against the steady 30 s before (up to the turn) and the steady 30 s after (from the turn on). On the test day it agrees with RaceReplay to about a metre where RaceReplay used its standard timing, and to about 4 m overall. A manoeuvre with another one inside its windows is not measured.'));
-  c.append(card('All ' + st.type.toLowerCase() + 's', table(['Time', 'Onto', 'TWS', 'BSP in', 'BSP min', 'Slowest %', 'Turn °/s', 'Angle', 'Loss m'], mans.slice().sort((a, b) => b.loss - a.loss).slice(0, 80).map(x => { const row = [x.lab, x.to, f1(x.tws), f1(x.bspIn), x.bspMin == null ? '–' : f1(x.bspMin), x.bspMin == null ? '–' : f1(x.bspMin / x.bspIn * 100, 0), f1(x.rate), f1(x.angle, 0), { t: f1(x.loss, 0), c: 'b' }]; row._attrs = go(x); return row; }), 'num')));
+    h('p', { class: 'muted' }, 'Verlies in meters langs de windas, uit BSP en heading, tegen de stabiele stukken voor en na de draai. Staan er meettijden per manoeuvre in het RaceReplay-eventbestand, dan gelden die; anders 20 s ervoor tot 46 s erna.'));
+  c.append(card('All ' + st.type.toLowerCase() + 's', table(['Time', 'Onto', 'TWS', 'BSP in', 'BSP min', 'Slowest %', 'Turn °/s', 'Angle', 'Loss m'], mans.slice().sort((a, b) => b.loss - a.loss).slice(0, 80).map(x => { const row = [x.lab, x.to, f1(x.tws), f1(x.bspIn), x.bspMin == null ? '–' : f1(x.bspMin), x.bspMin == null ? '–' : f1(x.bspMin / x.bspIn * 100, 0), f1(x.rate), f1(x.angle, 0), { t: f1(x.loss, 0), c: 'b' }]; row._attrs = go(x); return row; }), 'num')), excluded());
 };
 
 /* ---------------- Wind ---------------- */
@@ -5912,7 +6029,7 @@ const WF = (() => {
     if (!files.length) return;
     try {
       const items = [];
-      for (const f of files) { const text = (await f.text()).replace(/^\uFEFF/, ''); items.push({ name: f.name, text, hash: await hash(text), kind: forced || kindOf(f.name, text) }); }
+      for (const f of files) { const text = (await SL.readSeasonFile(f, seasonBoat())).replace(/^\uFEFF/, ''); items.push({ name: f.name, text, hash: await hash(text), kind: forced || kindOf(f.name, text) }); }
       if (items.some(x => ['project', 'season'].includes(x.kind))) {
         if (items.length !== 1) throw new Error('Importeer een project- of seizoensbestand apart van logbestanden.');
         if (items[0].kind === 'project') await importProject(items[0].text); else { seasonImport(items[0].text, items[0].name); show('season'); } return;
@@ -6177,7 +6294,7 @@ const WF = (() => {
   }
   function setup() {
     const c = pane('setup'); if (!session) { c.append(card('Start een sessie', help('Kies eerst een boot.'), btn('Naar boten', () => show('home'), true))); return; }
-    const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json', onchange: e => importFiles([...e.target.files]) });
+    const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json,.xlsx', onchange: e => importFiles([...e.target.files]) });
     c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('span', { class: 'eyebrow' }, session.profile.name + ' · PROFIEL V' + session.profile.revision), h('h1', {}, 'Log importeren')), btn('Nieuwe sessie', safe(() => create(session.boatId)))),
       card('Sessiedetails', h('div', { class: 'form' }, field('Naam', h('input', { id: 'session-name', value: session.name, oninput: e => { session.name = e.target.value.trim() || 'Training'; $('#status').textContent=session.profile.name+' · '+session.name+(A.demo?' · voorbeeld':''); touch(); } })), field('Kalibratie aan boord / context', h('input', { id: 'session-baseline', value: session.baseline, placeholder: 'Bijv. H5000, MHU +1,5° sinds 12 november', oninput: e => { session.baseline = e.target.value; touch(); } })),
         field('Instrumentinstelling tijdens de sessie gewijzigd', h('input', { type: 'checkbox', checked: session.calibrationChanged, onchange: e => { session.calibrationChanged = e.target.checked; touch(); } }))),
@@ -8792,11 +8909,11 @@ const Replay=(()=>{
       if(order!=='Tijd')turns.sort((a,b)=>!fin(a.loss)?Number(fin(b.loss)):!fin(b.loss)?-1:(order==='Meeste verlies'?-1:1)*(a.loss-b.loss));
       const rows=turns.map(m=>{
         const pick=()=>choose(Math.max(D.i0,m.i-30),Math.min(D.i1,m.i+61),m.i);
-        const row=[button(tstr(iT(m.i)),pick,{class:'replay-link'}),m.type,m.to,f1(m.loss,1)];
+        const row=[button(tstr(iT(m.i)),pick,{class:'replay-link'}),m.type,m.to,fin(m.loss)?f1(m.loss,1):h('span',{class:'muted',title:m.excluded||'Geen referentie'},m.excluded||'–')];
         row._attrs={onclick:e=>{if(!e.target.closest('button'))pick();},'aria-selected':String(A.cur===m.i)};
         return row;
       });
-      if(rows.length)list.append(table(['Tijd','Type','Naar','Verlies m'],rows),note('Klik voor 30 s vóór tot 60 s na de draai. Verlies op de windas uit BSP en heading. Een streepje betekent dat de referentie ontbreekt.'));
+      if(rows.length)list.append(table(['Tijd','Type','Naar','Verlies m'],rows),note('Klik voor 30 s vóór tot 60 s na de draai. Verlies op de windas uit BSP en heading. Bij een afgekeurde manoeuvre staat de reden.'));
       else list.append(note('Geen manoeuvres gevonden voor deze filters.'));
     }
     function compare(){

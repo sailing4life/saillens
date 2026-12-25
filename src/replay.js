@@ -196,11 +196,11 @@ const Replay=(()=>{
       if(order!=='Tijd')turns.sort((a,b)=>!fin(a.loss)?Number(fin(b.loss)):!fin(b.loss)?-1:(order==='Meeste verlies'?-1:1)*(a.loss-b.loss));
       const rows=turns.map(m=>{
         const pick=()=>choose(Math.max(D.i0,m.i-30),Math.min(D.i1,m.i+61),m.i);
-        const row=[button(tstr(iT(m.i)),pick,{class:'replay-link'}),m.type,m.to,f1(m.loss,1)];
+        const row=[button(tstr(iT(m.i)),pick,{class:'replay-link'}),m.type,m.to,fin(m.loss)?f1(m.loss,1):h('span',{class:'muted',title:m.excluded||'Geen referentie'},m.excluded||'–')];
         row._attrs={onclick:e=>{if(!e.target.closest('button'))pick();},'aria-selected':String(A.cur===m.i)};
         return row;
       });
-      if(rows.length)list.append(table(['Tijd','Type','Naar','Verlies m'],rows),note('Klik voor 30 s vóór tot 60 s na de draai. Verlies op de windas uit BSP en heading. Een streepje betekent dat de referentie ontbreekt.'));
+      if(rows.length)list.append(table(['Tijd','Type','Naar','Verlies m'],rows),note('Klik voor 30 s vóór tot 60 s na de draai. Verlies op de windas uit BSP en heading. Bij een afgekeurde manoeuvre staat de reden.'));
       else list.append(note('Geen manoeuvres gevonden voor deze filters.'));
     }
     function compare(){

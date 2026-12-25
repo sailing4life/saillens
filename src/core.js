@@ -159,6 +159,18 @@ function parseEvents(text) {
   out.events.sort((a, b) => a.tl - b.tl);
   return out;
 }
+/* The manoeuvres RaceReplay stored with an event file: the averaging windows set per turn, and which turns were rejected and why. */
+function fileTurns(ev) {
+  const blk = ((ev && ev.xml || '').match(/<tackjibes[\s\S]*?<\/tackjibes>/) || [''])[0], out = [];
+  const seconds = (v, d) => fin(+v) && +v >= 0 && +v <= 180 && v !== '' && v != null ? Math.round(+v) : d;
+  blk.replace(/<tackjibe\s+([^>]*?)\/?>/g, (m, a) => {
+    const o = attrs(a), tl = parseTime(o.datetime); if (!fin(tl)) return m;
+    const msg = o.errmsg || '', why = [[/unselected by user/i, 'uitgezet in RaceReplay'], [/no sails up/i, 'geen zeilen op'], [/only mainsail/i, 'alleen grootzeil'], [/outside the TWA/i, 'andere koers voor en na de draai'], [/too close/i, 'te dicht op een andere manoeuvre']].filter(x => x[0].test(msg)).map(x => x[1]);
+    out.push({ tl, type: /^true$/i.test(o.istack) ? 'Tack' : 'Gybe', valid: /^true$/i.test(o.isvalidperf) && !/^true$/i.test(o.isdeleted), before: seconds(o.timebefore, 20), after: seconds(o.timeafter, 46), avg: Math.max(5, seconds(o.avgtime, 30)), why: why.join(', ') || 'afgekeurd in RaceReplay' });
+    return m;
+  });
+  return out;
+}
 function sailLabel(attr) { const p = attr.split(';').map(s => s.trim()); const hs = [p[3], p[1], p[2]].filter(Boolean); return hs.length ? (/\(\d+\)$/.test(p[0]) ? p[0]+'/' : '') + hs.join('/') : (p[0] ? p[0] + ' only' : 'None'); }
 
 /* ---------- polar ---------- */
@@ -446,12 +458,31 @@ function process(raw, opt) {
   // manoeuvres
   const sgn = new Int8Array(n); for (let i = i0; i < i1; i++) { let s = 0; for (let k = -2; k <= 2; k++) { const v = TWA[i + k]; if (fin(v)) s += v >= 0 ? 1 : -1; } sgn[i] = s >= 0 ? 1 : -1; }
   const win = (a, lo, hi, f) => { lo = Math.max(i0, lo); hi = Math.min(i1, hi); return hi > lo ? f(a.subarray(lo, hi)) : NaN; };
+  const turnToI = tl => Math.round((tl - cfg.evOff * 36e5 + logOffset(raw, cfg) * 36e5 + (cfg.evShiftSec || 0) * 1000 - raw.t0) / 1000);
+  const recorded = cfg.useEvents ? fileTurns(opt.events).map(t => ({ ...t, i: turnToI(t.tl) })) : [];
+  const fileTurn = (i, type) => recorded.filter(t => t.type === type && Math.abs(t.i - i) <= 5).sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i))[0];
+  function turnExcluded(i, type, b0, b1, a0, a1) {
+    if (L.sail[i] >= 0 && / only$/.test(L.sailNames[L.sail[i]])) return 'alleen grootzeil';
+    if (b0 < i0 || a1 > i1) return undefined;
+    const ref = mean(aT.subarray(b0, b1)), tol = type === 'Tack' ? 15 : 20; if (!fin(ref)) return undefined;
+    let out = 0; for (let k = a0; k < a1; k++) if (!(Math.abs(aT[k] - ref) <= tol)) out++;
+    return out > (a1 - a0) * 0.25 ? 'andere koers voor en na de draai' : undefined;
+  }
   function measureTurn(i,type,outgoing) {
     const m = { i, type, to: outgoing > 0 ? 'Stbd' : 'Port', tws: win(TWS, i - 30, i + 30, mean), bspIn: win(BSP,i-25,i-5,mean), bspMin: win(BSP, i - 5, i + 25, a => Math.min(...a)), bspOut: win(BSP, i + 30, i + 45, mean), sail: L.sail[i] };
     /* distance lost, the way RaceReplay measures it: VMG along the wind axis (BSP and heading against the mean TWD of the reference
        window), compared with the steady 30 s before (ending 20 s ahead of the turn) up to the turn, and with the steady 30 s after
-       (16 to 46 s past the turn) from the turn on. Not measured when another manoeuvre falls inside those windows. */
-    const TB = 20, TA = 46, AV = 30, wB = i - TB - AV, wA = i + TA;
+       (16 to 46 s past the turn) from the turn on. RaceReplay lets the navigator move those windows per turn: an event file that
+       holds them decides. Not measured when another manoeuvre falls inside the windows, or when the boat sails another angle after
+       the turn than before it: bearing away to a mark would otherwise count as distance won. */
+    const rec = fileTurn(i, type);
+    const TB = rec?.valid ? rec.before : 20, TA = rec?.valid ? rec.after : 46, AV = rec?.valid ? rec.avg : 30, wB = i - TB - AV, wA = i + TA;
+    m.before = TB; m.after = TA;
+    if (rec) { m.fromFile = true; if (!rec.valid) { m.excluded = rec.why; return turnRate(m); } }
+    else {
+      m.excluded = turnExcluded(i, type, wB, i - TB, wA - AV, wA);
+      if (m.excluded) return turnRate(m); delete m.excluded;
+    }
     if (ch.TWD && ch.HDG && wB >= i0 && wA <= i1) {
       const tB = cmean(ch.TWD.subarray(wB, i - TB)), tA = cmean(ch.TWD.subarray(wA - AV, wA)), s = type === 'Tack' ? 1 : -1;
       const vw = (k, tw) => s * BSP[k] * Math.cos((ch.HDG[k] - tw) * D2R), avg = (f, lo, hi) => { let q = 0, cnt = 0; for (let k = lo; k < hi; k++) { const x = f(k); if (fin(x)) { q += x; cnt++; } } return cnt > (hi - lo) * 0.8 ? q / cnt : NaN; };
@@ -459,6 +490,10 @@ function process(raw, opt) {
       if (vb > 0.5 && va > 0.5) { let loss = 0; for (let k = i - TB; k < i; k++) if (fin(vw(k, tB))) loss += (vb - vw(k, tB)) * 0.5144; for (let k = i; k < wA - AV; k++) if (fin(vw(k, tA))) loss += (va - vw(k, tA)) * 0.5144; m.loss = loss; m.vb = vb; m.va = va; m.twB = tB; m.twA = tA; m.vmgRef = (vb + va) / 2;
         if (ch.COG && ch.SOG) { const vg = (k, tw) => s * ch.SOG[k] * Math.cos((ch.COG[k] - tw - magVar) * D2R), gb = avg(k => vg(k, tB), wB, i - TB), ga = avg(k => vg(k, tA), wA - AV, wA); if (fin(gb) && fin(ga)) { let lg = 0; for (let k = i - TB; k < i; k++) if (fin(vg(k, tB))) lg += (gb - vg(k, tB)) * 0.5144; for (let k = i; k < wA - AV; k++) if (fin(vg(k, tA))) lg += (ga - vg(k, tA)) * 0.5144; m.lossGps = lg; } } }
     }
+    return turnRate(m);
+  }
+  function turnRate(m) {
+    const i = m.i;
     if (ch.HDG) { let mx = 0; for (let k = Math.max(i0 + 3, i - 12); k < Math.min(i1, i + 15); k++) { const r = Math.abs(w180(ch.HDG[k] - ch.HDG[k - 3])) / 3; if (r > mx) mx = r; } m.rate = mx; m.angle = Math.abs(w180(win(ch.HDG, i + 20, i + 35, cmean) - win(ch.HDG, i - 30, i - 10, cmean)));  }
     return m;
   }
@@ -485,7 +520,7 @@ function process(raw, opt) {
     mans.push(turn);
   }
   mans.sort((a,b)=>a.i-b.i);
-  for (const m of mans) if (mans.some(o => o !== m && o.i > m.i - 50 && o.i < m.i + 46)) { m.crowded = true; delete m.loss; delete m.lossGps; }
+  for (const m of mans) if (!m.fromFile && !m.excluded && mans.some(o => o !== m && o.i > m.i - 50 && o.i < m.i + 46)) { m.crowded = true; m.excluded = 'te dicht op een andere manoeuvre'; delete m.loss; delete m.lossGps; }
   const formulaDiagnostics = opt.formulas?.length ? SL.evaluateFormulas(ch, opt.originalChannels || raw.ch, opt.formulas, n) : [];
   for (const q of formulaDiagnostics) if (q.missing.length) warn.push(q.name + ': ontbrekende kanalen ' + q.missing.join(', '));
   const formulaAngles = new Set((opt.formulas || []).filter(d => d.type === 'angle').map(d => d.name));
@@ -790,6 +825,6 @@ function demo() {
   return { raw: { t0, n, ch, format: 'Demo' }, polar: P, events: { meta: { boat: 'Demo boat', date: '2026-06-13', location: 'IJmuiden', daytype: 'Racing; WinLee', goals: 'Example data - load your own files on the Setup tab' }, evOff: 2, logOff: 0, events: ev.sort((a, b) => a.tl - b.tl) } };
 }
 
-return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
+return { replayWindows, loggedTargetAngleKey, phaseMode, speedoConfig, checkSpeedos, selectedSpeed, attrs, summary, buildLegs, TRENDS, fitTrend, trendBand, lineAt, residual, spearman, CAL0, calibActive, parseTime, csvRows, csvNumber, logOffset, D2R, R2D, fin, w180, w360, mean, sd, cmean, quant, median, ANG, MODES, DEF, parseLog, parseEvents, fileTurns, parsePolar, makePolar, polarText, analyse, avgPh, mostCommon, calTable, awaTable, twdPairs, solveAwaOffset, learnPolar, learnTargets, driverModel, modeClusters, windShifts, glitches, loess, corr, demo, sailLabel, trueWind };
 })();
 if (typeof module !== 'undefined') module.exports = SL;

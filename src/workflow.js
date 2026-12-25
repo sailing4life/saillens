@@ -277,7 +277,7 @@ const WF = (() => {
     if (!files.length) return;
     try {
       const items = [];
-      for (const f of files) { const text = (await f.text()).replace(/^\uFEFF/, ''); items.push({ name: f.name, text, hash: await hash(text), kind: forced || kindOf(f.name, text) }); }
+      for (const f of files) { const text = (await SL.readSeasonFile(f, seasonBoat())).replace(/^\uFEFF/, ''); items.push({ name: f.name, text, hash: await hash(text), kind: forced || kindOf(f.name, text) }); }
       if (items.some(x => ['project', 'season'].includes(x.kind))) {
         if (items.length !== 1) throw new Error('Importeer een project- of seizoensbestand apart van logbestanden.');
         if (items[0].kind === 'project') await importProject(items[0].text); else { seasonImport(items[0].text, items[0].name); show('season'); } return;
@@ -542,7 +542,7 @@ const WF = (() => {
   }
   function setup() {
     const c = pane('setup'); if (!session) { c.append(card('Start een sessie', help('Kies eerst een boot.'), btn('Naar boten', () => show('home'), true))); return; }
-    const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json', onchange: e => importFiles([...e.target.files]) });
+    const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json,.xlsx', onchange: e => importFiles([...e.target.files]) });
     c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('span', { class: 'eyebrow' }, session.profile.name + ' · PROFIEL V' + session.profile.revision), h('h1', {}, 'Log importeren')), btn('Nieuwe sessie', safe(() => create(session.boatId)))),
       card('Sessiedetails', h('div', { class: 'form' }, field('Naam', h('input', { id: 'session-name', value: session.name, oninput: e => { session.name = e.target.value.trim() || 'Training'; $('#status').textContent=session.profile.name+' · '+session.name+(A.demo?' · voorbeeld':''); touch(); } })), field('Kalibratie aan boord / context', h('input', { id: 'session-baseline', value: session.baseline, placeholder: 'Bijv. H5000, MHU +1,5° sinds 12 november', oninput: e => { session.baseline = e.target.value; touch(); } })),
         field('Instrumentinstelling tijdens de sessie gewijzigd', h('input', { type: 'checkbox', checked: session.calibrationChanged, onchange: e => { session.calibrationChanged = e.target.checked; touch(); } }))),
