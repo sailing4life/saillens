@@ -48,7 +48,7 @@ const seed=`(()=>{const d=SL.demo(),D=SL.analyse(d.raw,{events:d.events,polar:d.
 test('season graphs work without a loaded log, follow their filters and leave the day alone',async()=>{
  const a=await app();try{
   const per=a.run(seed);assert.equal(a.run('A.D'),null);
-  const tabs=()=>[...a.w.document.querySelectorAll('#analysis-tools button')];assert.equal(tabs().length,6);
+  const tabs=()=>[...a.w.document.querySelectorAll('#analysis-tools button')];assert.equal(tabs().length,7);
   for(const [i,sel]of [[1,'#t-season canvas'],[2,'.pivot-table tbody tr'],[3,'#t-season .lab canvas'],[4,'.target-table'],[5,'.corr']]){tabs()[i].click();assert.ok(a.$(sel),sel);assert.equal(tabs()[i].getAttribute('aria-current'),'page');assert.equal(a.run('A.scope'),'day');assert.equal(a.run('A.SP.length'),per*3);}
   tabs()[1].click();assert.equal(a.$('#season-boat').value,'Twee','boats are not mixed by default');
   a.pick('#season-boat','Een');const shown=()=>Number(a.$('#season-count strong').textContent.split(' ')[0]);const both=shown();assert.ok(both>0&&both<=per*2);

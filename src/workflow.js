@@ -417,11 +417,21 @@ const WF = (() => {
     if (dirty) await persist();
     return '';
   }
+  /* Regatta reports are kept beside the sessions; the workspace only lists them. */
+  const regattas = {
+    list: () => library.regattas ||= [],
+    read: id => db.get('regatta:' + id),
+    async save(doc) { const { id, title, boat, from, to, races, updated } = doc, row = { id, title, boat, from, to, races, updated }, list = regattas.list(), i = list.findIndex(x => x.id === id); if (i < 0) list.push(row); else list[i] = row; await write([['regatta:' + id, doc], ['workspace', SL.copy(library)]]); },
+    async remove(id) { library.regattas = regattas.list().filter(x => x.id !== id); await write([['regatta:' + id, null], ['workspace', SL.copy(library)]]); },
+    /* The starts of a day that was stored before the season kept them, worked out from its session. */
+    async starts(id) { if (!library.sessions.some(x => x.id === id)) return null; const s = id === session?.id ? null : await db.get('session:' + id), D = s ? process(s) : id === session?.id ? A.D : null; return D ? SL.dayStarts(D) : null; }
+  };
   async function exportProject() {
     const sessions = [];
     for (const x of library.sessions) { const s = x.id === session?.id ? snapshot() : await db.get('session:' + x.id); if (s) sessions.push(s); }
     if (session && !sessions.some(x => x.id === session.id)) sessions.push(snapshot());
-    dl('SailLens-project.json', SL.encodeProject({ app: 'SailLens', type: 'project', version: 1, exported: new Date().toISOString(), boats: library.boats, sessions, season: A.S }));
+    const reports = (await Promise.all(regattas.list().map(r => regattas.read(r.id)))).filter(Boolean);
+    dl('SailLens-project.json', SL.encodeProject({ app: 'SailLens', type: 'project', version: 1, exported: new Date().toISOString(), boats: library.boats, sessions, season: A.S, regattas: reports }));
   }
   async function importProject(text) {
     const incoming = SL.decodeProject(text); if (dirty) await persist();
@@ -432,6 +442,7 @@ const WF = (() => {
       const signatures=new Map();for(const v of s.analysisVersions||[]){const previous=v.signature;v.input.id=s.id;v.input.boatId=s.boatId;v.input.profile.id=s.boatId;v.signature=SL.preparationKey(v.input);signatures.set(previous,v.signature);}
       for(const item of [...(s.reportItems||[]),...(s.reportTrash||[])])for(const state of [item,...(item.history||[])])if(signatures.has(state.signature))state.signature=signatures.get(state.signature);
       process(s); entries.push(['session:' + s.id, s]); next.sessions.push(SL.sessionSummary(s)); }
+    for (const old of Array.isArray(incoming.regattas) ? incoming.regattas : []) { const doc = SL.regattaDoc(old); if (!doc) continue; doc.id = SL.uid(); entries.push(['regatta:' + doc.id, doc]); (next.regattas ||= []).push({ id: doc.id, title: doc.title, boat: doc.boat, from: doc.from, to: doc.to, races: doc.races, updated: doc.updated }); }
     let restoredSeason = null;
     if (incoming.season) { restoredSeason = SL.copy(A.S); SL.seasonMerge(restoredSeason, incoming.season.days); entries.push(['season', restoredSeason]); }
     await write([['workspace', next], ...entries]); library = next; if (restoredSeason) { A.S = restoredSeason; seasonChanged(false); } show('home'); banner('Project hersteld als aparte bootprofielen; je bestaande sessies blijven beschikbaar.');
@@ -1301,5 +1312,5 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     show('home'); loading = false; status(); await cloud.init(); await shared.init();
   }
-  return { importDay, knownDays, forget, seasonTodo, seasonMissing, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { regattas, importDay, knownDays, forget, seasonTodo, seasonMissing, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();

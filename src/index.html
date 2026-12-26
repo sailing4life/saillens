@@ -130,7 +130,7 @@ body.drop::after{content:"Drop log, event, polar or season files";position:fixed
 .rsec{display:flex;flex-direction:column;gap:8px}
 textarea.note{background:transparent;border:1px dashed var(--line);width:100%;resize:vertical}
 @media (max-width:900px){.chartgrid,.polgrid,.homegrid{grid-template-columns:minmax(0,1fr)}.topbar{position:static}}
-@media print{aside,.topbar,.noprint,#banner,.tabpane:not(#t-report),.tip{display:none!important}body{background:#fff;display:block}main{padding:0;max-width:none}.report{border:0;padding:0;width:auto!important}.rsec{break-inside:avoid}textarea.note{border:0}textarea.note:placeholder-shown{display:none}.scroll{overflow:visible}.card,.kpi{box-shadow:none}}
+@media print{aside,.topbar,.noprint,#banner,.tabpane:not(#t-report,.has-report),.tip{display:none!important}body{background:#fff;display:block}main{padding:0;max-width:none}.report{border:0;padding:0;width:auto!important}.rsec{break-inside:avoid}textarea.note{border:0}textarea.note:placeholder-shown{display:none}.scroll{overflow:visible}.card,.kpi{box-shadow:none}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 /* Boat workspace */
 .wf-pagehead{display:flex;justify-content:space-between;gap:24px;align-items:center;padding:18px 0 10px}

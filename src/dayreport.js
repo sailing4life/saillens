@@ -23,7 +23,7 @@ const DayReport=(()=>{
  function xy(c,mode,x,y,o={}){
   if(!has(x)||!has(y))return;const key='xy:'+x+'|'+y,t=trendCfg(),base={x,y,color:o.cvar?'v:'+o.cvar:o.by||'Tack',trend:t.type,limit:t.fvar==='VMG%'?t.fmin:'',sails:'',leg:'',tack:'',from:'',to:''},own=recipe(key,base),old=A.trend;
   const num=v=>v===''||v==null?NaN:+v,draw=s=>{
-   const same=s.x===x&&s.y===y,cvar=/^v:/.test(s.color)&&has(s.color.slice(2))?s.color.slice(2):undefined,by=cvar?'Tack':['Tack','Sails','Race leg','TWS bin'].includes(s.color)?s.color:'Tack',names=by==='Tack'?tacks():undefined;
+   const same=s.x===x&&s.y===y,cvar=/^v:/.test(s.color)&&has(s.color.slice(2))?s.color.slice(2):undefined,by=cvar?'Tack':['Tack','Sails','Race leg','TWS bin','Day'].includes(s.color)?s.color:'Tack',names=by==='Tack'?tacks():undefined;
    if(!has(s.x)||!has(s.y))return false;const ps=inMode(mode).filter(p=>(!s.sails||p.sails===s.sails)&&(!s.leg||p.raceLeg===s.leg)&&(!s.tack||p.tack===s.tack)&&!(p.v.TWS<num(s.from))&&!(p.v.TWS>num(s.to)));
    const filters=[s.sails,s.leg&&legName(s.leg),s.tack&&tacks()[s.tack],(fin(num(s.from))||fin(num(s.to)))&&'TWS '+(s.from||'')+'–'+(s.to||'')].filter(Boolean).join(', '),delta=/^Δ/.test(s.y);
    const plain=same?o:{h:o.h,...(delta?{zero:0}:{})},title=(same&&o.title)||(same&&o.untitled&&!filters?undefined:label(s.y)+T(' vs ',' tegen ')+label(s.x)+(filters?' · '+filters:''));
@@ -149,13 +149,16 @@ const DayReport=(()=>{
 
  let all=null;
  const both=(group,title,skip,run,min=6)=>mode=>({key:group+'-'+mode.toLowerCase(),group,chapter:modeName(mode)+T(' performance',''),title,skip:()=>inMode(mode).length<min?T(`fewer than ${min} phases`,`minder dan ${min} fases`):skip?.(mode)||'',run:c=>run(c,mode)});
- function sections(){
-  const noTarget=()=>some('ΔVMG%')?'':'geen targets of polar',D=A.D,cal=T('Calibration','Kalibratie'),races=T('Races','Races');
-  const perf=[both('targets',T('Against target, by tack','Ten opzichte van target, per boeg'),noTarget,(c,m)=>{against(c,m,'Tack');c.append(help(T('Each dot is a phase; the zero line is the target.','Elke stip is een fase, de nullijn is de target.')));}),
+ function performance(){
+  const noTarget=()=>some('ΔVMG%')?'':'geen targets of polar';
+  return [both('targets',T('Against target, by tack','Ten opzichte van target, per boeg'),noTarget,(c,m)=>{against(c,m,'Tack');c.append(help(T('Each dot is a phase; the zero line is the target.','Elke stip is een fase, de nullijn is de target.')));}),
    both('sails',T('By sail','Per zeil'),m=>noTarget()||(sailsOf(m).length<2?'één zeil gebruikt':''),(c,m)=>{c.append(averages(sailsOf(m),T('Sail','Zeil')));against(c,m,'Sails');}),
    both('modes',T('Higher and lower mode','Hoge en lage mode'),m=>noTarget()||(SL.modeSplit(A.D.phases,m)?'':'te weinig verschil in hoek'),modes),
    both('trim',T('Trim while on target','Trim op target'),noTarget,trim),
    both('xy',T('VMG against heel, angle and rudder','VMG% tegen helling, hoek en roer'),noTarget,(c,m)=>trend(0,()=>{for(const x of ['abs_heel','absTWA','Rudder_norm'])xy(c,m,x,'VMG%');}))];
+ }
+ function sections(){
+  const D=A.D,cal=T('Calibration','Kalibratie'),races=T('Races','Races'),perf=performance();
   const gps=()=>!has('Lat')||!has('Lon')?'geen GPS-positie in het log':'',maps=names.races.map(n=>({key:'race-'+n,group:'race',chapter:races,title:'Race '+raceName(n),skip:()=>gps()||(raceSpan(n)?'':'geen data'),run:c=>track(c,raceSpan(n))}));
   return [
    {key:'notes',group:'notes',chapter:'',front:true,title:T('Notes','Conclusies'),run(){}},
@@ -271,9 +274,12 @@ const DayReport=(()=>{
   const title=s.reportTitle||s.name,date=A.D?dstr(A.D.sum.t0).slice(0,10):'';
   return {title,lines:[[m.desc,place_(m)].filter(t=>t&&!title.includes(t)).join(' · '),[date&&!title.includes(date)?date:'',n?n+(en?n===1?' race':' races':n===1?' race':' races'):''].filter(Boolean).join(' · '),o.author],author:o.author,contents:en?'Contents':'Inhoud',draftLabel:en?'Draft, not checked:':'Concept, niet nagekeken:',other:en?'Added':'Toegevoegd'};
  }
- function word(){
-  const s=S(),c=cover(),names=SL.chapters(s.reportItems,c.other),items=s.reportItems.map((i,k)=>({front:i.front,chapter:names[k]||c.other,title:i.title,blocks:SL.visibleBlocks(i).map(x=>x.block),note:String(i.note||'').split('\n').map(t=>t.trim()).filter(Boolean),draft:i.noteState==='draft'}));
+ const word=()=>wordFile(S().reportItems,cover());
+ function wordFile(list,c){
+  const names=SL.chapters(list,c.other),items=list.map((i,k)=>({front:i.front,chapter:names[k]||c.other,title:i.title,blocks:SL.visibleBlocks(i).map(x=>x.block),note:String(i.note||'').split('\n').map(t=>t.trim()).filter(Boolean),draft:i.noteState==='draft'}));
   return SL.docx({...c,items});
  }
- return {dialog,make,run,auto,refresh,merge,place,cover,word,GROUPS};
+ /* Another report over other phases (a regatta) uses the same graphs, tables and wording. */
+ function borrow(o,run){const old=[lang,view,names,failed_];lang=o.lang;view=o.view||{};names=o.names||{races:[],skipped:[],names:{}};failed_=[];try{return run(failed_);}finally{[lang,view,names,failed_]=old;}}
+ return {dialog,make,run,auto,refresh,merge,place,cover,word,wordFile,ownNote,GROUPS,borrow,tools:{T,label,modeName,tacks,performance,against,xy,tackLegend,help,h4}};
 })();

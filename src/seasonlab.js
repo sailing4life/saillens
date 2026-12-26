@@ -1,7 +1,7 @@
 'use strict';
 /* Season analysis: the graphs of a single day, over every day in the season. */
 const SeasonLab=(()=>{
- const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['pivot','Vergelijken'],['polar','Polar'],['targets','Targets'],['xy','XY & correlaties']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
+ const VIEWS=[['overview','Overzicht'],['perf','Snelheid & VMG'],['pivot','Vergelijken'],['polar','Polar'],['targets','Targets'],['xy','XY & correlaties'],['report','Regattarapport']],NAME={Upwind:'Aan de wind',Downwind:'Voor de wind',Reaching:'Halve en ruime wind'},L={Port:'BB',Stbd:'SB'};
  const state=A.slab={view:'overview',filter:{steady:true},polar:'day',perf:{mode:'Upwind',by:'Tack'},pivot:null,xy:{x:'abs_heel',y:'VMG%',mode:'Upwind',by:'Tack'},pol:{hide:{}}};
  const help=t=>h('p',{class:'muted'},t),redraw=()=>show('season'),uniq=a=>[...new Set(a)].sort();
  const activeDays=()=>A.S.days.filter(d=>!A.sOff.has(d.id));
@@ -145,7 +145,8 @@ const SeasonLab=(()=>{
    help('De snelheid is door het water. Een fout in de snelheids- of windkalibratie komt dus ook in de targets terecht.')));
  }
  function render(overview){
-  const c=pane('season'),empty=!A.SP.length;
+  const c=pane('season'),empty=!A.SP.length;$('#t-season').classList.toggle('has-report',!empty&&state.view==='report');
+  if(!empty&&state.view==='report'){Regatta.render(c);return;}
   if(state.view==='overview'||empty){state.view='overview';overview();return;}
   const s=selection(),linked=LABS.has(state.view),frame=$('#t-season');if(linked)c.before(filters(s));else c.append(filters(s));
   c.append(h('p',{id:'season-count'},h('strong',{},s.ps.length+' van '+s.total+' fases'),' · '+s.days.length+(s.days.length===1?' dag':' dagen')+(state.filter.boat?' · '+state.filter.boat:s.boats.length>1?' · alle boten samen':'')+' ',h('button',{type:'button',class:'mini noprint',disabled:!s.ps.length,onclick:()=>csv(s.ps)},'Fases als CSV')));

@@ -54,13 +54,15 @@ Open **Bekijk voorbeeld** to work through the synthetic training log. The previe
 
 **Seizoen → Targets** proposes upwind and downwind targets from what the boat sailed, starting from any polar (an ORC polar will do). Phases are expressed relative to the polar at their own wind speed and joined into runs of about two minutes. Per day and tack the best third counts; both tacks weigh the same, and every day with enough runs counts once. With few days the proposal stays closer to the polar. Tick or edit rows, then save them as the boat polar (the previous one can be restored under **Boten**) or export them for Expedition. The advice shows what was achieved, not the optimum of the boat, and inherits any speed or wind calibration error.
 
+**Seizoen → Regattarapport** makes one report over all days of an event. It proposes events from race days of one boat that lie close together; you choose the days, race numbers, one polar for every day, and an earlier event to compare with in the same wind. The report has conclusions with a list for the next regatta, the days and races, upwind and downwind per day, per 2 kn of wind, per tack and per sail, trim while on target, starts, manoeuvres and the instrument corrections each day asks for. Texts, tables and graphs work as in the day report, and so do Word, PDF and HTML. The drafts only name a difference that is larger than the scatter between phases explains. Reports are kept in this browser and in the project backup, not online.
+
 Each boat owns channel mapping, units/sign conversion, phase defaults, polars, sails, calibration history and custom formulas. Every session snapshots a profile version. Updating a boat does not silently change its old sessions. New logs start with zero additional calibration, avoiding double correction after an instrument setting was already changed onboard.
 
 ## Persistence and backup
 
 IndexedDB stores the workspace index and complete sessions in atomic transactions. Save status changes only when a transaction commits. Session IDs are independent of boat name/date, so multiple sessions on one day remain separate. Autosave includes source text, processed-grid raw arrays, events, active/draft calibration, reviews, formulas, notes, selections and view state, plus saved analysis versions and report snapshots. The legacy season database remains separate and is restored without losing existing entries.
 
-**Projectbackup** exports all boats and sessions, plus the season database. **Project importeren** validates the whole file and restores boats/sessions as new copies. Restored analysis versions and report references are remapped together to the new boat/session IDs.
+**Projectbackup** exports all boats and sessions, plus the season database and the regatta reports. **Project importeren** validates the whole file and restores boats/sessions as new copies. Restored analysis versions and report references are remapped together to the new boat/session IDs.
 
 ### Open the same session on another computer
 

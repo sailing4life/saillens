@@ -176,11 +176,18 @@ function suggestMarks(D) {
 /* ---------- season database ---------- */
 const SVARS = ['TWS', 'TWA', 'absTWA', 'TWD', 'BSP', 'SOG', 'COG', 'HDG', 'Course', 'AWA', 'absAWA', 'AWS', 'Heel', 'Heel_norm', 'abs_heel', 'Rudder', 'Rudder_norm', 'abs_rudder', 'Leeway', 'Trim', 'Forestay', 'Polar_BSP', 'Target_TWA', 'Target_BSP', 'BSPpol%', 'BSP_trg%', 'VMG', 'VMG%', 'ΔBSP', 'ΔTWA', 'ΔVMG', 'ΔVMG%', 'BSP-SOG', 'HDG-COG', 'Cur_E', 'Cur_N', 'CUR_RATE', 'CUR_DIR', 'Vang', 'Trav', 'Main', 'BackStay', 'Cunningham', 'Outhaul', 'Rake', 'MastButt', 'Downhaul', 'Boom', 'Twist', 'Heave', 'WvSigHt', 'Load S', 'Load P', 'RunnerS', 'RunnerP', 'JibH', 'MainH', 'Depth', 'SeaTemp'];
 const r3 = v => fin(v) ? Math.round(v * 1000) / 1000 : null;
+/* The start is measured per second, which a season does not keep: from 20 s before the gun to 2 minutes after, so that another
+   polar can still be used later. */
+function dayStarts(D, shift = SL.logOffset(D.raw, D.cfg) * 36e5) {
+  return SL.starts(D).map(s => ({ t: D.raw.t0 + s.i * 1000 - shift, race: +s.race || 0, bsp: r3(s.bsp), pct: r3(s.pct), twa: r3(s.twa), tws: r3(s.tws), pre: r3(s.pre), post: r3(s.post), t95: r3(s.t95),
+    trace: ['BSP', 'TWA', 'TWS'].map(k => Array.from({ length: 145 }, (v, j) => { const x = D.ch[k]?.[s.i - 20 + j]; return Number.isFinite(x) ? Math.round(x * 100) / 100 : null; })) }));
+}
 function dayRecord(D, meta, extra) {
   const keys = [...new Set(SVARS.concat(Object.keys(D.ch)))].filter(k => D.ch[k]), clockOffset = SL.logOffset(D.raw, D.cfg), shift = clockOffset * 36e5, off = (D.cfg.dispOff || 0) + clockOffset, start = D.sum.t0 - shift, end = D.sum.t1 - shift, date = new Date(start + off * 36e5).toISOString().slice(0, 10);
   return { id: (meta.boat || 'Boat') + '|' + date + '|' + start + '|' + end, boat: meta.boat || 'Boat', date, start, end, timeBasis: 'utc', desc: meta.desc || '', location: meta.location || '', dayType: meta.daytype || '', polar: extra.polar || '', off, added: Date.now(), magVar: D.magVar,
     recipe: JSON.parse(JSON.stringify({ version: 2, cfg: D.cfg, calibration: extra.calibration || null, polarRows: D.P ? D.P.rows : null, files: extra.files || {}, events: extra.events || null, importQuality: D.raw.diagnostics || null, timeBasis: D.raw.timeBasis || 'floating' })),
     sum: { tws: r3(D.sum.TWS.avg), twsMin: r3(D.sum.TWS.min), twsMax: r3(D.sum.TWS.max), twd: D.sum.TWD ? r3(D.sum.TWD.avg) : null, tacks: D.sum.tacks, gybes: D.sum.gybes, sailing: D.sum.sailing, racing: D.sum.racing, dist: r3(D.sum.dist), sails: D.sum.sails }, cal: extra.cal || null,
+    starts: dayStarts(D, shift),
     keys, phases: D.phases.map(p => ({ t: p.t - shift, d: p.i1 - p.i, m: MODES.indexOf(p.mode), k: p.tack === 'Stbd' ? 1 : p.tack === 'Port' ? 0 : -1, s: p.sails, r: p.race, l: p.leg, x: p.testing ? 1 : 0, v: keys.map(k => r3(p.v[k])) })),
     mans: D.mans.map(m => ({ t: D.raw.t0 + m.i * 1000 - shift, type: m.type, to: m.to, tws: r3(m.tws), loss: r3(m.loss), lossGps: r3(m.lossGps), rate: r3(m.rate), angle: r3(m.angle), bspIn: r3(m.bspIn), bspMin: r3(m.bspMin), sail: m.sail >= 0 ? D.L.sailNames[m.sail] : '-' })) };
 }
@@ -232,7 +239,7 @@ function validateDay(d) {
 function seasonMerge(S, days) {
   // Validate and resolve the entire import before changing the existing season.
   const next = S.days.slice(); let add = 0, same = 0;
-  const content = d => JSON.stringify(d, (k, v) => k === 'added' ? undefined : v);
+  const content = d => JSON.stringify(d, (k, v) => k === 'added' || k === 'starts' ? undefined : v);
   const span = d => [fin(d.start) ? d.start : Math.min(...d.phases.map(p => p.t)), fin(d.end) ? d.end : Math.max(...d.phases.map(p => p.t + p.d * 1000))];
   for (const d of days) { validateDay(d); const old = next.find(x => x.id === d.id);
     if (old) { if (content(old) !== content(d)) throw new Error('Session ' + d.id + ' already exists with different data. Export a backup, then remove that session explicitly before replacing it. Nothing was imported.'); same++; }
@@ -313,5 +320,5 @@ function chartFromData(phases, ch, overwrite) {
 }
 function chartFillGaps(ch) { const have = Object.keys(ch.cells).map(k => ({ w: +k.split('|')[0], a: +k.split('|')[1], s: ch.cells[k] })); let n = 0; if (!have.length) return 0; for (const w of CH_TWS) for (const a of CH_TWA) { const k = w + '|' + a; if (ch.cells[k]) continue; let b = null, bd = 9.01; for (const h of have) { const d = ((h.w - w) / 2) ** 2 + ((h.a - a) / 10) ** 2 * 2; if (d < bd) { bd = d; b = h; } } if (b) { ch.cells[k] = b.s; n++; } } return n; }
 Object.assign(SL, { outline, CH_TWS, CH_TWA, chKey, newChart, chartAt, chartSail, chartEmpty, sailOn, sailTokens, inPoly, parseSailChart, chartXml, chartStats, chartFromData, chartFillGaps });
-Object.assign(SL, { calCurrent, solve, calBsp, calWind, calAwa, calScore, eventsXml, parseSailList, suggestMarks, SVARS, dayRecord, seasonPool, seasonFromPhaseCsv, seasonFromTackCsv, seasonMergeMans, seasonMerge, newSeason, crossover, csvParse, BANDS });
+Object.assign(SL, { calCurrent, solve, calBsp, calWind, calAwa, calScore, eventsXml, parseSailList, suggestMarks, SVARS, dayRecord, dayStarts, seasonPool, seasonFromPhaseCsv, seasonFromTackCsv, seasonMergeMans, seasonMerge, newSeason, crossover, csvParse, BANDS });
 })();

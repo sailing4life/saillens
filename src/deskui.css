@@ -86,7 +86,7 @@
  .import-grid .form{grid-template-columns:1fr}
  .import-grid .wf-drop{flex:1;padding:20px;align-items:center;justify-content:center;text-align:center;border-radius:5px}
  .wf-drop>.ui-icon{height:26px;width:26px;color:var(--accent)}
- .analysis-strip,.calibration-tabs,#t-report>.bar:first-child,.section-index{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:4px;position:sticky;top:0;z-index:5;padding:7px 10px;order:-3;overflow-x:auto;flex-wrap:nowrap;box-shadow:0 2px 4px #071a2b08}
+ .analysis-strip,.calibration-tabs,:is(#t-report,.has-report)>.bar:first-child,.section-index{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:4px;position:sticky;top:0;z-index:5;padding:7px 10px;order:-3;overflow-x:auto;flex-wrap:nowrap;box-shadow:0 2px 4px #071a2b08}
  .analysis-strip>*{flex:none}
  .analysis-strip .field{flex-direction:row;align-items:center;gap:7px}
  .analysis-strip .field select{max-width:146px}
@@ -96,11 +96,11 @@
  .workstation .calibration-tabs{order:initial;flex-wrap:nowrap;gap:0;padding:0}
  .workstation .calibration-tabs button{border:0;border-radius:0;background:none;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap;padding:10px 16px}
  .workstation .calibration-tabs button[aria-current]{color:var(--accent);border-color:var(--accent)}
- #t-report>.bar:first-child{order:initial}
- #t-report>.bar:first-child .field{flex:1;min-width:210px}
- #t-report>.bar:first-child button{white-space:nowrap}
- #t-report .studio-report{max-width:1150px;padding:24px;border-radius:5px;gap:12px}
- #t-report .studio-report h1{font-size:24px;margin:0}
+ :is(#t-report,.has-report)>.bar:first-child{order:initial}
+ :is(#t-report,.has-report)>.bar:first-child .field{flex:1;min-width:210px}
+ :is(#t-report,.has-report)>.bar:first-child button{white-space:nowrap}
+ :is(#t-report,.has-report) .studio-report{max-width:1150px;padding:24px;border-radius:5px;gap:12px}
+ :is(#t-report,.has-report) .studio-report h1{font-size:24px;margin:0}
  .workstation .report-add{margin:0;align-self:flex-end;background:none;color:var(--accent);border:0}
 }
 @media screen{

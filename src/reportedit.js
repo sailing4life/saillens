@@ -3,7 +3,10 @@
 const ReportEdit=(()=>{
  const button=(t,on,attrs={})=>h('button',{type:'button',onclick:on,...attrs},t),help=t=>h('p',{class:'muted'},t);
  const viewOf=item=>{const v=item.view&&typeof item.view==='object'?SL.copy(item.view):{};return {tables:{...(v.tables||{})},charts:{...(v.charts||{})},hidden:Array.isArray(v.hidden)?v.hidden:[]};};
- const boat=()=>WF.library.boats.find(b=>b.id===WF.session.boatId);
+ /* The report being shown: of the open session, or of a regatta without one. */
+ const session={boat:()=>WF.library.boats.find(b=>b.id===WF.session.boatId),touch:()=>WF.touch(),phases:mode=>A.D.phases.filter(p=>p.mode===mode),vars:()=>varList(),has:k=>hasVar(k),colors:[],
+  refresh:(item,key)=>DayReport.refresh(item,key),ready:()=>STUDIO.current(),lang:()=>WF.session.dayReport?.lang||session.boat()?.reportSetup?.lang||'en',stamp:()=>{const v=WF.session.analysisVersions?.at(-1);return {version:v?.number||0,signature:v?.signature||''};}};
+ let cx=session;const use=x=>{cx=x||session;},boat=()=>cx.boat();
  /* What a boat always wants to see: columns and graph axes, never a filter on one sail or race. */
  function remember(item,kind,id,value){const b=boat();if(!b||!item.day)return;const all=(b.reportSetup||={}).views||={},v=all[item.day]||={};if(value)(v[kind]||={})[id]=value;else if(v[kind])delete v[kind][id];}
  const remembered=(item,kind,id)=>!!boat()?.reportSetup?.views?.[item.day]?.[kind]?.[id];
@@ -19,16 +22,16 @@ const ReportEdit=(()=>{
     view.tables[id]={cols:[...cols],rows:[...rows]};item.view=view;if(item.day)remember(item,'tables',id,always?{cols:[...cols]}:null);d.remove();again();},{class:'primary',id:'report-apply'}),button('Alles tonen',()=>{delete view.tables[id];item.view=view;remember(item,'tables',id,null);d.remove();again();})),message));
  }
  function chartDialog(item,id,block,again){
-  const {key,kind,mode,spec,base}=block.chart,s={...spec},D=A.D,vars=varList(),ps=D.phases.filter(p=>p.mode===mode),uniq=k=>[...new Set(ps.map(p=>p[k]).filter(v=>v&&v!=='-'))].sort(),message=h('p',{role:'alert'});let always=remembered(item,'charts',key);
+  const {key,kind,mode,spec,base}=block.chart,s={...spec},vars=cx.vars(),ps=cx.phases(mode),uniq=k=>[...new Set(ps.map(p=>p[k]).filter(v=>v&&v!=='-'))].sort(),message=h('p',{role:'alert'});let always=remembered(item,'charts',key);
   const pick=(name,label,options,names={})=>{const list=options.includes(s[name])?options:[s[name],...options],e=sel('chart-'+name,list,s[name],v=>{s[name]=v;});[...e.options].forEach(o=>{if(names[o.value])o.textContent=names[o.value];});return field(label,e);};
   const number=(name,label)=>{const e=h('input',{id:'chart-'+name,type:'number',step:'any',placeholder:'geen',oninput:x=>{s[name]=x.target.value;}});e.value=s[name]??'';return field(label,e);};
-  const parts=kind==='xy'?[bar(pick('x','Horizontaal',vars),pick('y','Verticaal',vars),pick('color','Kleur',['Tack','Sails','Race leg','TWS bin','v:VMG%','v:BSP_trg%','v:abs_heel'].filter(c=>!/^v:/.test(c)||hasVar(c.slice(2))),{'v:VMG%':'VMG%','v:BSP_trg%':'BSP / target','v:abs_heel':'Helling'})),
+  const parts=kind==='xy'?[bar(pick('x','Horizontaal',vars),pick('y','Verticaal',vars),pick('color','Kleur',['Tack','Sails','Race leg','TWS bin',...cx.colors,'v:VMG%','v:BSP_trg%','v:abs_heel'].filter(c=>!/^v:/.test(c)||cx.has(c.slice(2))),{Day:'Dag','v:VMG%':'VMG%','v:BSP_trg%':'BSP / target','v:abs_heel':'Helling'})),
     bar(pick('trend','Trendlijn',SL.TRENDS),number('limit','Trend vanaf VMG%')),h('h4',{},'Alleen deze fases'),
     bar(pick('sails','Zeilen',['',...uniq('sails')]),pick('leg','Rak',['',...uniq('raceLeg')]),pick('tack','Boeg',['','Port','Stbd'],{Port:'Bakboord',Stbd:'Stuurboord'}),number('from','TWS vanaf'),number('to','TWS tot'))]
    :[bar(pick('v',kind==='map'?'Kleur van de track':'Waarde',vars))];
   const apply=(value,store)=>{message.textContent='Grafiek wordt gemaakt…';setTimeout(()=>{try{
     const view=viewOf(item);if(value)view.charts[key]=value;else delete view.charts[key];
-    const next=DayReport.refresh({...item,view},key);for(const k of ['noteState','front'])delete item[k];Object.assign(item,next);
+    const next=cx.refresh({...item,view},key);for(const k of ['noteState','front'])delete item[k];Object.assign(item,next);
     remember(item,'charts',key,store&&value?Object.fromEntries(Object.entries(value).filter(([k])=>!['sails','leg','tack','from','to'].includes(k))):null);d.remove();again();
    }catch(e){message.textContent=e.message;}},20);};
   const d=PrepDesk.dialog('Grafiek aanpassen',h('div',{},...parts,h('label',{class:'report-always'},h('input',{type:'checkbox',id:'report-always',checked:always,onchange:e=>{always=e.target.checked;}}),' Ook in volgende rapporten van deze boot'+(kind==='xy'?', zonder de fasefilters':'')),
@@ -36,16 +39,16 @@ const ReportEdit=(()=>{
  }
  const hide=(item,id,again)=>{const v=viewOf(item);if(!v.hidden.includes(id))v.hidden.push(id);item.view=v;again();};
  /* ---- tables the user fills in ---- */
- const PRESETS=()=>{const en=(WF.session.dayReport?.lang||boat()?.reportSetup?.lang||'en')!=='nl';return {
+ const PRESETS=()=>{const en=cx.lang()!=='nl';return {
   leeg:['Lege tabel',en?'Table':'Tabel',[['','',''],['','',''],['','','']]],
   weer:['Weersverwachting',en?'Forecast':'Weersverwachting',[en?['Time','TWD','TWS','Gust','Comment']:['Tijd','TWD','TWS','Vlagen','Opmerking'],...Array.from({length:4},()=>['','','','',''])]],
   uitslag:['Uitslag',en?'Results':'Uitslag',[en?['Race','Position','Points','Comment']:['Race','Plaats','Punten','Opmerking'],...Array.from({length:3},(_,i)=>[String(i+1),'','',''])]]};};
  function add(items,again){
-  const p=PRESETS(),last=items.filter(i=>i.day==='day')[0],make=k=>{const [,title,rows]=p[k],v=WF.session.analysisVersions?.at(-1),item={id:SL.uid(),at:Date.now(),own:true,title,note:'',version:v?.number||0,signature:v?.signature||'',blocks:[{type:'table',rows}]};items.splice(last?items.indexOf(last)+1:items.length,0,item);d.remove();again();document.querySelector('[data-item="'+items.indexOf(item)+'"]')?.scrollIntoView?.({block:'center'});};
+  const p=PRESETS(),last=items.filter(i=>['day','reg-days'].includes(i.day))[0],make=k=>{const [,title,rows]=p[k],item={id:SL.uid(),at:Date.now(),own:true,title,note:'',...cx.stamp(),blocks:[{type:'table',rows}]};items.splice(last?items.indexOf(last)+1:items.length,0,item);d.remove();again();document.querySelector('[data-item="'+items.indexOf(item)+'"]')?.scrollIntoView?.({block:'center'});};
   const d=PrepDesk.dialog('Eigen tabel toevoegen',h('div',{},help('Je vult de tabel in het rapport zelf in. Je kunt ook cellen uit Excel plakken.'),bar(Object.entries(p).map(([k,x])=>button(x[0],()=>make(k))))));
  }
  function ownTable(item,again){
-  const b=item.blocks[0],save=()=>WF.touch(),cell=(r,c)=>{const e=h(r?'td':'th',{contenteditable:'true',spellcheck:'false','aria-label':'Rij '+(r+1)+', kolom '+(c+1),oninput:()=>{b.rows[r][c]=e.textContent;save();},
+  const b=item.blocks[0],save=()=>cx.touch(),cell=(r,c)=>{const e=h(r?'td':'th',{contenteditable:'true',spellcheck:'false','aria-label':'Rij '+(r+1)+', kolom '+(c+1),oninput:()=>{b.rows[r][c]=e.textContent;save();},
     onkeydown:x=>{if(x.key==='Enter'){x.preventDefault();e.closest('table').rows[r+1]?.cells[c]?.focus();}},
     onpaste:x=>{x.preventDefault();const t=x.clipboardData?.getData('text/plain')||'';if(/[\t\n]/.test(t.trim())){b.rows=SL.pasteCells(b.rows,r,c,t);save();again();}else{const q=getSelection();if(q.rangeCount){const g=q.getRangeAt(0);g.deleteContents();g.insertNode(document.createTextNode(t));q.collapseToEnd();}else e.textContent+=t;b.rows[r][c]=e.textContent;save();}}},b.rows[r][c]??'');return e;};
   const t=h('table',{class:'tbl own-table'},h('thead',{},h('tr',{},b.rows[0].map((_,c)=>cell(0,c)))),h('tbody',{},b.rows.slice(1).map((row,r)=>h('tr',{},row.map((_,c)=>cell(r+1,c)))))),n=b.rows[0].length;
@@ -57,10 +60,10 @@ const ReportEdit=(()=>{
   for(const {id,index,block} of SL.visibleBlocks(item)){
    if(!id||!['image','table'].includes(block.type)){render(sec,[block]);continue;}
    const box=h('div',{class:'report-block'}),full=item.blocks[index],graph=block.type==='image';render(box,[block]);
-   box.append(h('div',{class:'report-block-tools noprint'},...(graph&&!full.chart?[]:[button(graph?'Grafiek aanpassen':'Tabel aanpassen',()=>graph?chartDialog(item,id,full,again):tableDialog(item,id,full,again),graph?{disabled:!STUDIO.current(),title:STUDIO.current()?'':'Sla de sessie eerst op bij Analyse'}:{})]),button('Verberg',()=>hide(item,id,again))));sec.append(box);
+   box.append(h('div',{class:'report-block-tools noprint'},...(graph&&!full.chart?[]:[button(graph?'Grafiek aanpassen':'Tabel aanpassen',()=>graph?chartDialog(item,id,full,again):tableDialog(item,id,full,again),graph?{disabled:!cx.ready(),title:cx.ready()?'':'Sla de sessie eerst op bij Analyse'}:{})]),button('Verberg',()=>hide(item,id,again))));sec.append(box);
   }
   const v=viewOf(item),ids=SL.blockIds(item.blocks),n=v.hidden.filter(x=>ids.includes(x)).length;
   if(n)sec.append(h('div',{class:'noprint report-hidden'},help(n+(n===1?' onderdeel is':' onderdelen zijn')+' verborgen.'),button('Weer tonen',()=>{v.hidden=[];item.view=v;again();})));
  }
- return {blocks,add};
+ return {blocks,add,use};
 })();

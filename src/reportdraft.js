@@ -76,7 +76,7 @@ Object.assign(SL,(()=>{
  }
  const setting=(events,key)=>{const out=[];for(const e of events||[]){if(e.type!=='ManualEntry')continue;const m=String(e.attr||'').match(new RegExp('(?:^|;)\\s*'+key+'\\s*=\\s*(-?[\\d.]+)'));if(m&&(!out.length||out.at(-1).v!==+m[1]))out.push({t:e.tl,v:+m[1]});}return out;};
  /* previous: {date, phases, events?} of the last sailing day of the same boat. raceName(n) gives the number used in the report. */
- function draftComments(D,{lang='en',previous=null,events=[],raceName=n=>n,races=null,calibration=D}={}){
+ function draftComments(D,{lang='en',previous=null,events=[],raceName=n=>n,races=null,calibration=D,regatta=false}={}){
   const T=(en,nl)=>lang==='nl'?nl:en,tack=t=>t==='Port'?T('port','bakboord'):T('starboard','stuurboord'),Cap=s=>s[0].toUpperCase()+s.slice(1);
   const out={},add=(k,...lines)=>{const l=lines.filter(Boolean);if(l.length)(out[k]||=[]).push(...l);};
   const of=(mode,t)=>D.phases.filter(p=>p.mode===mode&&(!t||p.tack===t)),legName=n=>String(n).replace(/^R(\d+)/,(_,r)=>'R'+raceName(+r));
@@ -103,9 +103,9 @@ Object.assign(SL,(()=>{
     const sails=[...new Set(ps.map(p=>p.sails).filter(s=>s&&s!=='-'&&!/ only$/.test(s)))].map(s=>[s,ps.filter(p=>p.sails===s&&fin(p.v['VMG%']))]).filter(x=>x[1].length>=6).sort((a,b)=>b[1].length-a[1].length);
     if(sails.length>1){
      for(const [s,g] of sails.slice(0,3))add('sails-'+key,T(`${s}: ${f(avg(g,'VMG%'))}% VMG over ${g.length} phases in ${f(SL.quant(val(g,'TWS'),.1))}–${f(SL.quant(val(g,'TWS'),.9))} kn.`,`${s}: ${f(avg(g,'VMG%'))}% VMG over ${g.length} fases in ${f(SL.quant(val(g,'TWS'),.1))}–${f(SL.quant(val(g,'TWS'),.9))} kn.`));
-     const co=SL.crossover?.(ps,mode,'VMG%');if(co?.cross?.length)for(const x of co.cross.slice(0,2))add('sails-'+key,T(`Based on this day the crossover between ${x.below} and ${x.above} is around ${f(x.tws)} kn.`,`Op basis van deze dag ligt de crossover tussen ${x.below} en ${x.above} rond ${f(x.tws)} kn.`));
+     const co=SL.crossover?.(ps,mode,'VMG%');if(co?.cross?.length)for(const x of co.cross.slice(0,2))add('sails-'+key,T(`Based on ${regatta?'these days':'this day'} the crossover between ${x.below} and ${x.above} is around ${f(x.tws)} kn.`,`Op basis van deze ${regatta?'dagen':'dag'} ligt de crossover tussen ${x.below} en ${x.above} rond ${f(x.tws)} kn.`));
      else{const [a,b]=sails.slice(0,2).map(x=>x[0]).sort((x,y)=>avg(ps.filter(p=>p.sails===x),'TWS')-avg(ps.filter(p=>p.sails===y),'TWS')),hiA=SL.quant(val(ps.filter(p=>p.sails===a),'TWS'),.9),loB=SL.quant(val(ps.filter(p=>p.sails===b),'TWS'),.1);
-      add('sails-'+key,T((hiA<=loB?`You changed between ${a} and ${b} around ${f((hiA+loB)/2)} kn. `:'')+'The two were not sailed in enough of the same wind to say where the crossover should be.',(hiA<=loB?`De wissel tussen ${a} en ${b} lag rond ${f((hiA+loB)/2)} kn. `:'')+'Ze zijn te weinig in dezelfde wind gevaren om te zeggen waar de crossover hoort te liggen.'));}
+      add('sails-'+key,T((hiA<=loB?`You changed between ${a} and ${b} around ${f((hiA+loB)/2)} kn. `:'')+`${a} and ${b} were not sailed in enough of the same wind to say where the crossover should be.`,(hiA<=loB?`De wissel tussen ${a} en ${b} lag rond ${f((hiA+loB)/2)} kn. `:'')+`${a} en ${b} zijn te weinig in dezelfde wind gevaren om te zeggen waar de crossover hoort te liggen.`));}
     }
     /* --- high and low --- */
     const m=modeSplit(D.phases,mode);

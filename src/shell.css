@@ -115,7 +115,7 @@
  .kpi-action{display:flex;align-items:center;padding:0 14px;margin-left:auto}
  .workstation #t-analysis .kpis{flex-wrap:nowrap}
  .workstation #t-analysis .kpis>.kpi{flex:1 1 0;min-width:0;grid-template-columns:minmax(0,1fr);align-content:start;gap:0}
- #t-report button:disabled{display:none}
+ :is(#t-report,.has-report) button:disabled{display:none}
  .kpi.good b{color:var(--good)}.kpi:is(.low,.warn) b{color:var(--s2)}
  .workstation .scroll{border:0;border-radius:0}
  .workstation table.tbl{font-size:12px;border-collapse:separate;border-spacing:0}
@@ -322,12 +322,12 @@
  .workstation .prep-desk .day-band button[data-mode="Downwind"]{background:color-mix(in srgb,var(--muted) 26%,var(--surface))}
 
  /* Report: contents beside the paper */
- #t-report>.bar:first-child{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:4px 14px;gap:6px}
- #t-report>.bar:first-child .field{flex-direction:row;align-items:center;gap:8px;font-weight:450}
- #t-report>.bar:first-child .field input{flex:1}
+ :is(#t-report,.has-report)>.bar:first-child{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:4px 14px;gap:6px}
+ :is(#t-report,.has-report)>.bar:first-child .field{flex-direction:row;align-items:center;gap:8px;font-weight:450}
+ :is(#t-report,.has-report)>.bar:first-child .field input{flex:1}
  .report-check,.report-stale{max-width:none!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;padding:5px 14px!important;margin:0!important;font-size:12.5px}
  .report-check{top:37px!important}
- #t-report:has(.report-check)>.bar:first-child{position:sticky!important}
+ :is(#t-report,.has-report):has(.report-check)>.bar:first-child{position:sticky!important}
  .report-desk{display:grid;grid-template-columns:228px minmax(0,1fr);background:var(--bg);align-items:start}
  .report-outline{position:sticky;top:76px;max-height:calc(100dvh - 120px);overflow-y:auto;padding:10px 8px;display:flex;flex-direction:column;scrollbar-width:thin}
  .report-outline b{font-size:11.5px;font-weight:500;color:var(--muted);padding:9px 8px 3px}
@@ -336,7 +336,7 @@
  .report-outline button[data-state=draft]::before{border-color:var(--draft)}
  .report-outline button[data-state=done]::before{background:var(--good);border-color:var(--good)}
  .workstation .report-outline button:is(:hover,[aria-current]){background:var(--select);color:var(--ink)}
- #t-report .studio-report{max-width:960px;width:calc(100% - 32px);margin:16px auto;padding:28px 34px;border:1px solid var(--line);border-radius:2px;background:var(--surface);box-shadow:none}
+ :is(#t-report,.has-report) .studio-report{max-width:960px;width:calc(100% - 32px);margin:16px auto;padding:28px 34px;border:1px solid var(--line);border-radius:2px;background:var(--surface);box-shadow:none}
  .studio-report-item{scroll-margin-top:86px}
  .is-draft .report-note-edit{border-left-color:var(--draft)}
  .draft-tag.open,.draft-mark{color:var(--draft)}
@@ -389,8 +389,8 @@
  #t-home .session-list .tbl tr.month td{display:table-cell}
  .start-choices{grid-template-columns:minmax(0,1fr)}
  .start-choice+.start-choice{border-left:0;border-top:1px solid var(--line)}
- #t-report .studio-report{width:100%;margin:0;padding:16px;border:0}
- #t-report>.bar:first-child{position:static!important}.report-check{top:0!important}
+ :is(#t-report,.has-report) .studio-report{width:100%;margin:0;padding:16px;border:0}
+ :is(#t-report,.has-report)>.bar:first-child{position:static!important}.report-check{top:0!important}
 }
 @media screen{
  .target-table .tbl input[type=number]{width:74px;min-height:24px;text-align:right}
@@ -467,3 +467,11 @@
  #panes.drop-right::after{content:'Hier naast elkaar';position:absolute;inset:0 0 0 50%;display:grid;place-items:center;background:color-mix(in srgb,var(--surface) 82%,var(--ink));border:2px solid var(--ink);opacity:.86;font-weight:600;z-index:20;pointer-events:none}
 }
 @media screen and (max-width:850px){.workstation .sheet-list{flex:1}#sheets .sp{display:none}}
+@media screen{
+ .regatta-form{display:grid;gap:10px}
+ .regatta-days{max-height:270px;overflow:auto;border:1px solid var(--line);border-radius:4px}
+ .regatta-days td:nth-child(4){text-align:right}
+ .regatta-no{display:flex;align-items:center;gap:6px;white-space:nowrap}
+ .workstation .regatta-form #regatta-title{width:min(420px,70vw)}
+ .workstation .regatta-form select{max-width:220px}
+}
