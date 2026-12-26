@@ -38,6 +38,8 @@ test('progress is only claimed in the same wind and with one polar',()=>{
  assert.match(report(better)['reg-perday-upwind'].join(' '),/4\.0% better on 7 Aug than on 6 Aug/);assert.equal(report(better,{comparable:false})['reg-perday-upwind'],undefined);
  assert.match(report([better[0],day('2026-08-07',{tws:16})])['reg-perday-upwind'].join(' '),/not sailed in the same wind/);
  const old={name:'Mei',phases:SL.seasonPool({days:[day('2026-05-11',{level:90})]})};assert.match(report(better,{before:old})['reg-before'][0],/kn higher than at Mei/);
+ const two=[day('2026-08-06',{races:[1]}),day('2026-08-07',{tws:14,level:112})],flat={name:'Mei',phases:SL.seasonPool({days:[day('2026-05-11',{level:112}),day('2026-05-12',{tws:14})]})};
+ assert.match(report(two,{before:flat})['reg-before'][0],/only differs clearly around 10 kn \(-0\.62 kn, against 30 phases then\) and 14 kn \(\+0\.62/);
 });
 test('stored starts can be measured against another polar',()=>{
  const d=SL.demo(),D=SL.analyse(d.raw,{events:d.events,polar:d.polar,cfg:{evOff:2}}),rec=SL.dayRecord(D,{boat:'Een'},{});assert.ok(rec.starts.length);
