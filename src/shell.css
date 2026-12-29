@@ -253,23 +253,59 @@
  .todo>div{display:flex;align-items:center;gap:12px;padding:6px 14px;background:var(--surface2)}
  .todo span{margin-right:auto}
 
+ /* The boat one is working with stands above everything it decides. */
+ #boat-switch{flex:none;margin:0 0 8px;padding:6px 8px 4px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+ #boat-switch[hidden]{display:none}
+ #boat-switch label{display:block;font-size:11px;color:var(--muted)}
+ .workstation #boat-switch select{width:100%;min-height:24px;padding:0 18px 0 0;border:0;background-color:transparent;color:var(--ink);font-size:13.5px;font-weight:600;text-overflow:ellipsis;cursor:pointer}
+ .workstation #side #boat-switch button{display:none}
+ .side-folded #boat-switch{padding:0;border:0;background:none}
+ .side-folded #boat-switch :is(label,select){display:none}
+ .workstation.side-folded #side #boat-switch button{display:flex;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:11px}
+
+ /* Home: one boat at a glance */
+ .boat-home{grid-column:1/-1;min-width:0;display:flex;flex-direction:column}
+ .home-head{display:flex;align-items:center;gap:8px;padding:16px 18px;border-bottom:1px solid var(--line)}
+ .home-head>div{margin-right:auto;min-width:0}
+ .home-head h2{margin:0 0 2px;font:650 20px/1.2 var(--font);letter-spacing:-.02em;overflow-wrap:anywhere}
+ .home-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);border-bottom:1px solid var(--line)}
+ .home-row>*+*{border-left:1px solid var(--line)}
+ .home-part{min-width:0;padding:14px 18px 16px;display:flex;flex-direction:column;gap:10px}
+ .home-part>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+ .home-part h3{margin:0;font:600 13px/1.4 var(--font)}
+ .workstation .home-part .more{border:0;background:none;padding:0;min-height:0;color:var(--ink2);text-decoration:underline;text-underline-offset:3px}
+ .home-resume{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,1fr);gap:18px}
+ .home-resume .preview-canvas{height:240px;min-width:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+ .home-resume h4{margin:0 0 2px;font:600 15px/1.3 var(--font);letter-spacing:0;text-transform:none;color:var(--ink);overflow-wrap:anywhere}
+ .home-values{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:14px 0}
+ .home-values small{display:block;font-size:11.5px;color:var(--muted)}
+ .home-values strong{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+ .home-part .home-legs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+ .home-todo>div{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--grid)}
+ .home-todo span{margin-right:auto;min-width:0}
+ .home-todo select{max-width:140px}
+ #t-home .session-list .tbl{width:100%}
+ #t-home .session-list .tbl :is(th,td){padding:5px 8px 5px 0;background:none}
+ #t-home .session-list .tbl tbody tr{cursor:pointer}
+ .home-trend{min-width:0}
+
  /* Sessions */
  .page-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}
  .page-head h2{margin:0 auto 0 0;font:600 13px/1.4 var(--font);letter-spacing:0}
  .workstation #t-home:not([hidden]){display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:0;max-width:none;align-items:stretch;min-height:100%}
  #t-home .session-library{gap:0}
- #t-home .session-list{padding:0;overflow:hidden}
- #t-home .session-list .scroll{max-height:none;overflow-x:auto}
- #t-home .session-list .tbl :is(th,td){padding:4px 10px;height:28px}
- #t-home .session-list .tbl :is(th,td):first-child{padding-left:14px}
- #t-home .session-list .tbl tbody tr:not(.month){cursor:pointer}
- #t-home .session-list .tbl td:last-child{text-align:right}
+ #t-sessions .session-list{padding:0;overflow:hidden}
+ #t-sessions .session-list .scroll{max-height:none;overflow-x:auto}
+ #t-sessions .session-list .tbl :is(th,td){padding:4px 10px;height:28px}
+ #t-sessions .session-list .tbl :is(th,td):first-child{padding-left:14px}
+ #t-sessions .session-list .tbl tbody tr:not(.month){cursor:pointer}
+ #t-sessions .session-list .tbl td:last-child{text-align:right}
  .workstation .session-list .month td{padding:10px 14px 3px!important;text-align:left!important;font-size:11.5px;font-weight:500;color:var(--muted);background:var(--surface)}
  .workstation .session-list .open-session{border:0;background:none;padding:0;min-height:0;font-size:12.5px;font-weight:550;color:var(--ink);text-align:left}
  .session-list .where{font-size:11.5px;color:var(--muted)}
  .session-list .good{color:var(--good);font-weight:600}
- .session-library .tbl .current-session{background:var(--select);box-shadow:none}
- .session-list .current-session td:first-child{box-shadow:inset 3px 0 var(--ink)}
+ .session-list .tbl .current-session{background:var(--select);box-shadow:none}
+ #t-sessions .session-list .current-session td:first-child{box-shadow:inset 3px 0 var(--ink)}
  #t-home .session-preview{border:0;border-left:1px solid var(--line);border-radius:0;position:static}
  .workstation .session-preview header{padding:8px 14px}
  .workstation .session-preview h3{font-size:13px;letter-spacing:0}
@@ -385,8 +421,11 @@
  .workstation .analysis-strip{display:flex;flex-wrap:nowrap}
  .workstation .analysis-strip>*{flex:none}
  .workstation .analysis-strip .field select{max-width:120px}
- .session-list .tbl :is(th,td):is(:nth-child(2),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8):not(:last-child)){display:none}
- #t-home .session-list .tbl tr.month td{display:table-cell}
+ #t-sessions .session-list .tbl :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7):not(:last-child)){display:none}
+ #t-home .session-list .tbl :is(th,td):nth-child(3){display:none}
+ .workstation .home-row,.workstation .home-resume{grid-template-columns:minmax(0,1fr)}
+ .workstation .home-row>*+*{border-left:0;border-top:1px solid var(--line)}
+ #t-sessions .session-list .tbl tr.month td{display:table-cell}
  .start-choices{grid-template-columns:minmax(0,1fr)}
  .start-choice+.start-choice{border-left:0;border-top:1px solid var(--line)}
  :is(#t-report,.has-report) .studio-report{width:100%;margin:0;padding:16px;border:0}

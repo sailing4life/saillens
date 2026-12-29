@@ -223,7 +223,7 @@
         try {
           const result = await SL.cloudPull(record.remote);
           await receive(record.remote,result,true,stillCurrent,id);
-          notify?.('Online versie geopend. Je eigen versie staat als aparte lokale sessie bij Boten & sessies.');
+          notify?.('Online versie geopend. Je eigen versie staat als aparte lokale sessie bij Sessies.');
         } catch(err) { errorState(id,err); throw err; }
       });
     }

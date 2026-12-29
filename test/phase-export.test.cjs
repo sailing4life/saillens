@@ -11,7 +11,7 @@ function application() {
     varList: () => ['BSP', 'BSPpol%', 'VMG%'], A: {cfg: {}, files: {}, scope: 'day'}
   });
   const run = script => vm.runInContext(script, context);
-  for (const file of ['core', 'core2', 'core3', 'storage', 'workspace', 'sessionflow', 'app1', 'app2']) {
+  for (const file of ['core', 'core2', 'core3', 'storage', 'workspace', 'boatscope', 'sessionflow', 'app1', 'app2', 'boats']) {
     run(fs.readFileSync(path.join(__dirname, '../src', file + '.js'), 'utf8'));
   }
   return {context, run};
@@ -37,7 +37,7 @@ test('adding a normalized day to the season stores matching phases and retains a
   context.csv = ['time,BSP,HDG', ...Array.from({length:80}, (_,i) =>
     [new Date(start+i*1000).toISOString(),i < 40 ? 7 : 3,''].join(','))].join('\n');
   run(`A.S = SL.newSeason();
-    const WF = {session:{phaseBuild:{rules:{method:'normalized'}, quality:{minBsp:5}}}};
+    const WF = {library:{boats:[],sessions:[]}, onlineEntries:() => [], session:{phaseBuild:{rules:{method:'normalized'}, quality:{minBsp:5}}}};
     WF.phaseMatches = p => SL.phaseMatchesQuality(p, WF.session.phaseBuild.quality);
     A.D = SL.analyse(SL.parseLog(csv), {cfg:{phaseLen:20,phaseGap:0},phaseRules:{method:'normalized'}});
     saveSeasonSnapshot = () => {};

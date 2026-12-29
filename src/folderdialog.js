@@ -23,7 +23,7 @@ const FolderImport = (() => {
     try { plan = await SL.readFolder(files); }
     catch (e) { status.textContent = 'De map kan niet worden gelezen. ' + e.message; return; }
     const own = WF.library.boats.filter(b => !b.example);
-    boatName.value = own.find(b => b.name.trim().toLowerCase() === plan.boat.trim().toLowerCase())?.name || (own.length === 1 && !plan.boat ? own[0].name : plan.boat);
+    boatName.value = SL.boatResolver(own)(plan.boat || ' ')?.name || (Boats.active()?.example ? '' : Boats.name()) || plan.boat;
     if (!plan.days.length) { status.textContent = 'Geen logs gevonden met een naam als log-2026May11.csv. Losse logs laad je bij een sessie.'; return; }
     rows = plan.days.map(d => ({...d, box: h('input', {type: 'checkbox', 'aria-label': dayLabel(d.day)}), note: h('span')}));
     const known = () => { const boat = own.find(b => b.name.trim().toLowerCase() === boatName.value.trim().toLowerCase()); return WF.knownDays(boat?.id, boatName.value); };
@@ -37,7 +37,7 @@ const FolderImport = (() => {
       r.logs.map(l => l[0].name + ' · ' + mb(l[0].size)).join(' + '), r.events?.name || '–', r.note]; })));
     if (plan.skipped.length) body.append(h('details', {}, h('summary', {}, plan.skipped.length + ' logs zonder datum in de naam, niet gebruikt'), h('p', {class: 'muted'}, plan.skipped.map(f => f.name).join(' · '))));
     if (plan.eventsWithoutLog.length) body.append(h('p', {class: 'muted'}, 'Events zonder log: ' + plan.eventsWithoutLog.join(' · ')));
-    status.textContent = plan.days.length + ' vaardagen gevonden. Elke dag wordt een sessie.';
+    status.textContent = plan.days.length + ' vaardagen gevonden. Elke dag wordt een sessie.' + (plan.boat && SL.boatKey(plan.boat) !== SL.boatKey(boatName.value) ? ' De eventbestanden noemen de boot ' + plan.boat + '.' : '');
     boatName.oninput = mark; mark();
     start.onclick = async () => {
       if (!boatName.value.trim()) { status.textContent = 'Vul de naam van de boot in.'; boatName.focus(); return; }

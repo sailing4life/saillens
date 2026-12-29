@@ -44,14 +44,14 @@ async function app(){
  return {w,$,errors,run:c=>w.eval(c),pick:(s,v)=>{$(s).value=v;$(s).dispatchEvent(new w.Event('change',{bubbles:true}));},close:()=>w.close()};
 }
 const seed=`(()=>{const d=SL.demo(),D=SL.analyse(d.raw,{events:d.events,polar:d.polar,cfg:{evOff:2}});const shift=(rec,days,polar)=>{const ms=days*864e5;rec.id+=days;rec.start+=ms;rec.end+=ms;rec.date=new Date(rec.start).toISOString().slice(0,10);rec.phases.forEach(p=>p.t+=ms);rec.polar=polar;return rec;};
- const make=boat=>SL.dayRecord(D,{boat},{});SL.seasonMerge(A.S,[shift(make('Een'),0,'p1'),shift(make('Een'),1,'p2'),shift(make('Twee'),2,'p1')]);seasonChanged(false);show('season');return A.SP.length/3;})()`;
+ const make=boat=>SL.dayRecord(D,{boat},{});SL.seasonMerge(A.S,[shift(make('Een'),0,'p1'),shift(make('Een'),1,'p2'),shift(make('Twee'),2,'p1')]);seasonChanged(false);Boats.choose('twee');const per=A.SP.length;Boats.choose('een');show('season');return per;})()`;
 test('season graphs work without a loaded log, follow their filters and leave the day alone',async()=>{
  const a=await app();try{
   const per=a.run(seed);assert.equal(a.run('A.D'),null);
   const tabs=()=>[...a.w.document.querySelectorAll('#analysis-tools button')];assert.equal(tabs().length,7);
-  for(const [i,sel]of [[1,'#t-season canvas'],[2,'.pivot-table tbody tr'],[3,'#t-season .lab canvas'],[4,'.target-table'],[5,'.corr']]){tabs()[i].click();assert.ok(a.$(sel),sel);assert.equal(tabs()[i].getAttribute('aria-current'),'page');assert.equal(a.run('A.scope'),'day');assert.equal(a.run('A.SP.length'),per*3);}
-  tabs()[1].click();assert.equal(a.$('#season-boat').value,'Twee','boats are not mixed by default');
-  a.pick('#season-boat','Een');const shown=()=>Number(a.$('#season-count strong').textContent.split(' ')[0]);const both=shown();assert.ok(both>0&&both<=per*2);
+  for(const [i,sel]of [[1,'#t-season canvas'],[2,'.pivot-table tbody tr'],[3,'#t-season .lab canvas'],[4,'.target-table'],[5,'.corr']]){tabs()[i].click();assert.ok(a.$(sel),sel);assert.equal(tabs()[i].getAttribute('aria-current'),'page');assert.equal(a.run('A.scope'),'day');assert.equal(a.run('A.SP.length'),per*2);}
+  tabs()[1].click();assert.equal(a.$('#season-boat'),null,'the season holds one boat');
+  const shown=()=>Number(a.$('#season-count strong').textContent.split(' ')[0]);const both=shown();assert.ok(both>0&&both<=per*2);
   assert.ok(a.$('#season-polar-note'),'different polars are pointed out');
   const dayRows=()=>a.$('#t-season tr.click');dayRows().click();assert.equal(a.run('SeasonLab.state.filter.from'),a.run('SeasonLab.state.filter.to'));assert.ok(shown()<both);assert.equal(a.$('#season-polar-note'),null);
   assert.ok(a.$('#season-polar').options.length>=2);a.pick('#season-polar','0');assert.notEqual(a.run('SeasonLab.state.polar'),'day');

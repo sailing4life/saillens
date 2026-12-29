@@ -197,7 +197,7 @@ const DayReport=(()=>{
  const raced=()=>A.D.phases.some(p=>p.race),boat=()=>WF.library.boats.find(b=>b.id===S().boatId);
  /* The last earlier sailing day of this boat in the season, to compare the wind instruments with. */
  function previousDay(){
-  const start=A.D.sum.t0,name=meta().boat,d=(A.S.days||[]).filter(d=>d.boat===name&&d.session!==S().id&&d.start<start-6*36e5).sort((a,b)=>b.start-a.start)[0];if(!d)return null;
+  const start=A.D.sum.t0,own=SL.boatKey(Boats.nameOf(S().boatId)||meta().boat),d=(A.S.days||[]).filter(d=>SL.boatKey(d.boat)===own&&d.session!==S().id&&d.start<start-6*36e5).sort((a,b)=>b.start-a.start)[0];if(!d)return null;
   const phases=SL.seasonPool({days:[d]}),mhu=phases.map(p=>p.v.MHU_offset).filter(fin).at(-1)??SL.manualSetting(d.recipe?.events?.events,'MHU_offset').at(-1)?.v;return {date:d.date,phases,mhu};
  }
  const options=()=>{const b=boat()?.reportSetup||{},d=S().dayReport||{},valid=(d.groups||b.groups||DEFAULT).filter(g=>GROUPS.some(x=>x[0]===g));return {racing:raced()&&d.racing!==false,groups:valid.length?valid:DEFAULT,lang:d.lang||b.lang||'en',author:d.author??b.author??'',firstRace:d.firstRace||1};};
