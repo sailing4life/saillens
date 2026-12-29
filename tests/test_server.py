@@ -164,7 +164,7 @@ class OnlineSessionTest(unittest.TestCase):
         self.create()
         with sqlite3.connect(self.path) as db:
             db.executemany("INSERT INTO sessions(id,secret) VALUES(?,?)",
-                           ((str(uuid.uuid4()), b"digest") for _ in range(239)))
+                           ((str(uuid.uuid4()), b"digest") for _ in range(1999)))
         self.assertEqual(self.request("POST", "/api/sessions", {"id": str(uuid.uuid4())})[0], 429)
         self.assertEqual(self.create(), (200, {"revision": 0}))
         self.assertEqual(self.save(0, "first", []), (200, {"revision": 1}))

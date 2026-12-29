@@ -12,6 +12,8 @@ const Regatta=(()=>{
  async function flush(){clearTimeout(timer);timer=null;const doc=state.doc;if(!doc)return;try{await WF.regattas.save(doc);}catch(e){banner('Het regattarapport is niet opgeslagen: '+e.message,true);}}
  function touch(){if(state.doc)state.doc.updated=Date.now();clearTimeout(timer);timer=setTimeout(flush,400);}
  async function open(id){if(timer)await flush();state.id=id;state.doc=null;if(id){const doc=SL.regattaDoc(await WF.regattas.read(id));if(state.id!==id)return;if(!doc){state.id=null;banner('Dit rapport staat niet meer in deze browser.',true);}state.doc=doc;}redraw();$('.work main')?.scrollTo?.(0,0);}
+ /* The report as another computer left it, or null when it was removed. Not while it has changes that are still to be kept. */
+ function adopt(id,doc){if(state.id!==id)return true;if(timer||state.busy)return false;if(doc)state.doc=doc;else leave();return true;}
  /* Changes when the phases of one of the days change, not when a day is only stored again. */
  const marks=new WeakMap();
  function mark(d){if(!marks.has(d)){let x=5381;const s=JSON.stringify(d.phases);for(let i=0;i<s.length;i++)x=(x*33^s.charCodeAt(i))|0;marks.set(d,d.id+':'+x);}return marks.get(d);}
@@ -217,9 +219,9 @@ if(!beforeSet)beforeKey=earlier[0]?.days.join()||'';
   c.append(h('div',{class:'page-head'},h('h2',{},'Regattarapport'),button('Zelf dagen kiezen…',()=>dialog(null),false,{id:'regatta-new'})));
   const span=(a,b)=>SL.shortDay(a,'nl')+(a!==b?' t/m '+SL.shortDay(b,'nl'):'')+' '+b.slice(0,4);
   if(reports.length)c.append(card('Gemaakt',table(['Naam','Periode','Races','Bijgewerkt',''],[...reports].sort((a,b)=>b.updated-a.updated).map(r=>[{t:r.title,c:'b'},span(r.from,r.to),r.races,new Date(r.updated).toLocaleDateString('nl-NL'),h('span',{class:'bar'},button('Openen',()=>open(r.id),true),button('Verwijderen',()=>{
-   const d=PrepDesk.dialog('Rapport verwijderen',h('div',{},h('p',{},h('strong',{},r.title),' verdwijnt met alle teksten uit deze browser. De dagen zelf blijven staan.'),bar(button('Rapport verwijderen',async()=>{await WF.regattas.remove(r.id);d.remove();redraw();},false,{class:'danger'}))));},false,{class:'danger'}))]))));
+   const d=PrepDesk.dialog('Rapport verwijderen',h('div',{},h('p',{},h('strong',{},r.title),' verdwijnt met alle teksten '+(WF.synced()?'van al je computers':'uit deze browser')+'. De dagen zelf blijven staan.'),bar(button('Rapport verwijderen',async()=>{await WF.regattas.remove(r.id);d.remove();redraw();},false,{class:'danger'}))));},false,{class:'danger'}))]))));
   c.append(card('Voorstel',NL('Racedagen die dicht bij elkaar liggen horen bij één evenement. Je kunt de dagen en de naam nog aanpassen.'),groups.length?table(['Evenement','Periode','Racedagen',''],groups.map(g=>[{t:g.name,c:'b'},span(g.from,g.to),g.raceDays.length,button('Rapport maken…',()=>dialog(g),true)])):NL(reports.length?'Voor alle evenementen in het seizoen is al een rapport.':'Nog geen evenement gevonden: daarvoor zijn minstens twee racedagen van één boot nodig, met races in het eventbestand.')));
  }
  window.addEventListener('pagehide',()=>{if(timer)flush();});
- return {render,open,todo,leave,dialog,make,build,refresh,state,GROUPS};
+ return {render,open,adopt,todo,leave,dialog,make,build,refresh,state,GROUPS};
 })();

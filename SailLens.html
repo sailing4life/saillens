@@ -3020,7 +3020,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
     url.search = ''; url.hash = 'session=' + remote.id + '.' + remote.token;
     return url.href;
   }
-  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, openLocal, localTime, notify, uploaded}) {
+  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, storeRemote, openLocal, localTime, notify, uploaded}) {
     const records = new Map(), reading = new Map(), jobs = new Map(), timers = new Map();
     const lastEdit = new Map(), messages = new Map(), conflicts = new Set(), active = new Set(), retryDelays = new Map();
     let previousId, initialized = false, dialog, joinField, retryInvite, openingLink = false;
@@ -3166,6 +3166,22 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       if (!await binding(id)) records.set(id, await db.getOrSet(keyFor(id), {remote:SL.newCloudRemote(), revision:0, syncedEdit:0}));
       await runSync(id);
       return records.get(id);
+    }
+    /* Keep a copy of an online session here without opening it. Never touches the open session or unsent changes. */
+    function fetchQuietly(id, remote) {
+      return enqueue(id, async () => {
+        const old = await binding(id), time = localTime(id);
+        const free = () => currentId() !== id && localTime(id) === time && (time === undefined ||
+          (sameRemote(records.get(id),remote) && !conflicts.has(id) && !needsUpload(id,records.get(id))));
+        if (!free()) return false;
+        const result = await SL.cloudPull(remote);
+        if (result.payload?.session?.id !== id) throw new Error('De online sessie is niet leesbaar.');
+        if (time !== undefined && result.revision <= old.revision) return false;
+        const record = {remote, revision:result.revision, syncedEdit:result.payload.session.updated};
+        if (!await storeRemote(result.payload, {id, free, metaEntry:[keyFor(id),record]})) return false;
+        records.set(id,record); lastEdit.delete(id); messages.delete(id);
+        return true;
+      });
     }
     async function publish() {
       const id = currentId();
@@ -3351,33 +3367,165 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       if (!await handleLink()) sessionChanged();
       else { previousId=currentId(); render(); }
     }
-    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, record:binding,
+    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, fetchQuietly, record:binding,
       waiting:(id,record) => !conflicts.has(id) && needsUpload(id,record)};
   }
   SL.createCloudSessions = createCloudSessions;
 })();
 
 'use strict';
-/* The shared session list of this site. It is an ordinary online record that lists the sessions and
-   their keys. The server gives its key in exchange for the team password; the browser keeps the key, not the password. */
+/* Everything beside the sessions that belongs on every computer: boat profiles, season days and regatta reports.
+   Each one is an online record of its own; the shared list says which there are and what their content hashes to. No DOM. */
 (() => {
-  const KEY = 'cloud:library', TYPE = 'cloud-library', MAX = 5000;
+  const TYPE = 'cloud-doc', AT_ONCE = 4;
+  // When something was last stored is not content: storing the same day again changes nothing for the others.
+  const STAMPS = ['added', 'updated'];
+  const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+  const sorted = (key, v) => plain(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v;
+  function docText(data) { const bare = {...data}; for (const k of STAMPS) delete bare[k]; return JSON.stringify(bare, sorted); }
+  async function docHash(text) {
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
+  }
+  function readDoc(payload, key) {
+    if (payload?.type !== TYPE || payload.version !== 1 || payload.key !== key || typeof payload.text !== 'string') throw new Error('De online gegevens zijn niet leesbaar.');
+    const data = JSON.parse(payload.text, (k, v) => { if (['__proto__', 'constructor', 'prototype'].includes(k)) throw new Error('De online gegevens zijn niet leesbaar.'); return v; });
+    if (!plain(data)) throw new Error('De online gegevens zijn niet leesbaar.');
+    return data;
+  }
+  /* A profile changed on two computers: keep both changes. Where both changed the same setting, the later edit counts. */
+  function mergeBoat(ours, theirs, base) {
+    const eq = (a, b) => JSON.stringify(a, sorted) === JSON.stringify(b, sorted), later = (ours.updated || 0) > (theirs.updated || 0) ? ours : theirs, out = {};
+    for (const k of new Set([...Object.keys(theirs), ...Object.keys(ours)])) {
+      const pick = eq(ours[k], theirs[k]) || (base && eq(ours[k], base[k])) ? theirs : base && eq(theirs[k], base[k]) ? ours : later;
+      if (pick[k] !== undefined) out[k] = pick[k];
+    }
+    // Applied corrections are a history: neither side's entries may disappear.
+    out.calibrationHistory = [...new Map([...(theirs.calibrationHistory || []), ...(ours.calibrationHistory || [])].map(v => [JSON.stringify(v, sorted), v])).values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+    out.updated = later.updated; out.revision = Math.max(ours.revision || 1, theirs.revision || 1);
+    return out;
+  }
+  async function eachOf(list, fn) {
+    let next = 0, failed = null; // After a failure, let what is under way finish: its result must reach the list.
+    await Promise.all(Array.from({length: Math.min(AT_ONCE, list.length)}, async () => {
+      while (next < list.length && !failed) try { await fn(list[next++]); } catch (err) { failed ||= err; }
+    }));
+    if (failed) throw failed;
+  }
+  /* base: what this computer and the site last had in common, per key. h: hash, n: removals counted, skip: a revision that does
+     not fit here, v: the content itself where a merge needs it.
+     entries(), setEntries(list): the shared list. fail(text): something that will not succeed by trying again. */
+  async function syncDocs({docs, base, entries, setEntries, fail, say}) {
+    const kept = (key, data) => docs.keepBase(key) ? JSON.parse(JSON.stringify(data)) : undefined; // A copy: the profile itself is edited in place.
+    const dropped = docs.dropped(), local = new Map();
+    for (const {key, data} of await docs.list()) { const text = docText(data); local.set(key, {data, text, hash: await docHash(text)}); }
+    const online = new Map(entries().map(e => [e.id, e])), removed = [];
+    for (const key of dropped) {
+      const e = online.get(key);
+      if (!e || e.removed || local.has(key)) continue;
+      const next = {...e, removed: true, n: e.n + 1}; removed.push(next); online.set(key, next); base.set(key, {h: e.hash, n: next.n});
+    }
+    if (removed.length) await setEntries(removed);
+    docs.clearDropped(dropped);
+    const push = [], pull = [], changes = [];
+    for (const key of new Set([...local.keys(), ...online.keys()])) {
+      const l = local.get(key), e = online.get(key), b = base.get(key);
+      if (!e) push.push(key);
+      else if (e.removed) {
+        if (!l) base.set(key, {h: e.hash, n: e.n});
+        // Added again here after the removal, or changed here since: then it stays.
+        else if (b?.n === e.n || l.hash !== (b ? b.h : e.hash)) push.push(key);
+        else changes.push({key, data: null, was: l.text, base: {h: e.hash, n: e.n}});
+      }
+      else if (!l) { if (!b || b.skip !== e.rev) pull.push(key); }
+      else if (l.hash === e.hash) base.set(key, {h: e.hash, n: e.n, v: kept(key, l.data)});
+      else if (b && b.h === e.hash) push.push(key);
+      else pull.push(key);
+    }
+    let again = false, done = 0; const fresh = [];
+    const count = () => { if (push.length + pull.length > 1) say(`Boten, seizoen en rapporten bijwerken: ${++done} van ${push.length + pull.length}`); };
+    const lasting = err => err.status && ![429, 503, 507].includes(err.status);
+    async function read(e) {
+      const result = await SL.cloudPull(e.remote), data = readDoc(result.payload, e.id);
+      return {data, entry: {...e, rev: result.revision, hash: await docHash(docText(data))}};
+    }
+    try {
+      await eachOf(pull, async key => {
+        count(); const l = local.get(key), b = base.get(key);
+        let got;
+        try { got = await read(online.get(key)); }
+        catch (err) { if (!lasting(err) && !/niet leesbaar|JSON/.test(err.message)) throw err; fail(docs.label(key) + ': ' + err.message); return; }
+        const {data, entry} = got, own = l && l.hash !== entry.hash && l.hash !== b?.h;
+        if (entry.rev !== online.get(key).rev || entry.hash !== online.get(key).hash) fresh.push(entry);
+        const result = own ? docs.merge(key, l.data, data, b?.v) : {data};
+        if (own) again = true;
+        changes.push({key, data: result.data, copy: result.copy, was: l ? l.text : null, base: {h: entry.hash, n: entry.n, rev: entry.rev, v: kept(key, data)}});
+      });
+    } finally { if (fresh.length) await setEntries(fresh.splice(0)); }
+    let waiting = false;
+    if (changes.length) {
+      const result = await docs.apply(changes, key => base.has(key) || online.has(key));
+      for (const c of changes) {
+        if (result.applied.has(c.key)) { const {rev, ...common} = c.base; base.set(c.key, common); }
+        else if (result.unfit.has(c.key)) base.set(c.key, {...c.base, skip: c.base.rev});
+        else waiting = true; // Someone is typing in it; try again later.
+      }
+      // Something that did not fit may fit now.
+      if (changes.some(c => c.data === null && result.applied.has(c.key))) for (const [key, b] of base) if (b.skip) { base.delete(key); again = true; }
+    }
+    // First what the others did: a day that is already online must not be sent a second time under another name.
+    if (push.length && changes.length && !waiting) return {again: true, waiting};
+    try {
+      await eachOf(push, async key => {
+        count(); const e = online.get(key), data = local.get(key).data, text = JSON.stringify(data), hash = await docHash(docText(JSON.parse(text)));
+        const remote = e?.remote || SL.newCloudRemote();
+        try {
+          if (!e) await SL.cloudCreate(remote);
+          const {revision} = await SL.cloudPush(remote, {app: 'SailLens', type: TYPE, version: 1, key, text}, e?.rev || 0);
+          const entry = {id: key, remote, rev: revision, n: e ? e.n + (e.removed ? 1 : 0) : 0, removed: false, hash};
+          fresh.push(entry); base.set(key, {h: hash, n: entry.n, v: docs.keepBase(key) ? JSON.parse(text) : undefined});
+        } catch (err) {
+          if (err.status === 409) { fresh.push((await read(e)).entry); again = true; } // Changed elsewhere, but not yet in the list.
+          else if (lasting(err)) fail(docs.label(key) + ': ' + err.message);
+          else throw err;
+        }
+      });
+    } finally { if (fresh.length) await setEntries(fresh); }
+    return {again: again && !waiting, waiting};
+  }
+  Object.assign(SL, {docText, docHash, mergeBoat, syncDocs});
+})();
+
+'use strict';
+/* The shared list of this site. It is an ordinary online record that lists the sessions, boats, season days
+   and regatta reports with their keys. Whoever is logged in works with all of them, on every computer. The server gives its key in exchange for the team password; the browser keeps the key, not the password. */
+(() => {
+  const KEY = 'cloud:library', TYPE = 'cloud-library', MAX = 5000, ROOM = 400e6;
   const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   const count = v => Number.isSafeInteger(v) && v >= 0;
   // Everyone who is logged in can write the index: keep only fields with the expected shape.
   function readIndex(payload) {
-    if (payload === null) return {entries: []};
-    if (payload?.type !== TYPE || payload.version !== 1 || !Array.isArray(payload.entries) || payload.entries.length > MAX)
+    if (payload === null) return {entries: [], docs: []};
+    // Version 1 held only sessions. A page that still knows only that version must not write over the rest.
+    if (payload?.type !== TYPE || ![1, 2].includes(payload.version) || !Array.isArray(payload.entries) || payload.entries.length > MAX ||
+        (payload.docs !== undefined && (!Array.isArray(payload.docs) || payload.docs.length > MAX)))
       throw new Error('De online sessielijst is niet leesbaar.');
     const text = v => typeof v === 'string' ? v.slice(0, 200) : '';
-    const entries = payload.entries.map(e => {
-      if (!e || typeof e.id !== 'string' || !e.id || e.id.length > 100 || !idPattern.test(e.remote?.id) ||
+    const common = (e, longest) => {
+      if (!e || typeof e.id !== 'string' || !e.id || e.id.length > longest || !idPattern.test(e.remote?.id) ||
           !/^[A-Za-z0-9_-]{43}$/.test(e.remote?.token) || !count(e.rev) || !count(e.n)) throw new Error('De online sessielijst is beschadigd.');
-      return {id: e.id, remote: {id: e.remote.id, token: e.remote.token}, rev: e.rev, n: e.n, removed: e.removed === true,
+      return {id: e.id, remote: {id: e.remote.id, token: e.remote.token}, rev: e.rev, n: e.n, removed: e.removed === true};
+    };
+    const docs = (payload.docs || []).map(e => {
+      if (!/^[0-9a-f]{64}$/.test(e?.hash) || !/^(boat|day|report):./.test(e.id)) throw new Error('De online sessielijst is beschadigd.');
+      return {...common(e, 400), hash: e.hash};
+    });
+    const entries = payload.entries.map(e => {
+      // gone: deleted everywhere. Only removed: taken off the list, while computers that have it keep it.
+      return {...common(e, 100), gone: e.removed === true && e.gone === true,
         name: text(e.name), boat: text(e.boat), start: Number.isFinite(e.start) && Math.abs(e.start) < 8e15 ? e.start : null,
         duration: Number.isFinite(e.duration) && e.duration > 0 ? e.duration : 0};
     });
-    return {entries};
+    return {entries, docs};
   }
   // n counts removals and restores; rev is the session revision on the server. Neither depends on a computer's clock.
   function mergeIndex(ours, theirs) {
@@ -3390,16 +3538,19 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
   }
   const same = (a, b) => {
     const key = list => JSON.stringify([...list].sort((x, y) => x.id < y.id ? -1 : 1)
-      .map(e => [e.id, e.remote.id, e.rev, e.n, e.removed, e.name, e.boat, e.start, e.duration]));
+      .map(e => [e.id, e.remote.id, e.rev, e.n, e.removed, !!e.gone, e.name, e.boat, e.start, e.duration, e.hash]));
     return key(a) === key(b);
   };
-  function createCloudLibrary({db, cloud, sessions, boats, flushLocal, changed, progress}) {
+  function createCloudLibrary({db, cloud, docs, sessions, boats, currentId, forget, flushLocal, changed, progress}) {
+    // base is kept per tab: a tab with older data must not mistake that for an edit.
+    let base = new Map(), baseList = '', settled = false, pending = false, room = true;
+    const removing = new Set();
     let state = null, chain = Promise.resolve(), timer, message = '', running = false, failures = [];
     const online = location.protocol === 'https:' || location.protocol === 'http:', hosted = () => online;
     const say = text => { message = text; progress?.(); };
     function locked(fn) {
       const next = chain.catch(() => {}).then(() => {
-        const run = async () => { state = await db.get(KEY) || null; return fn(); };
+        const run = async () => { state = await db.get(KEY) || null; if (state) state.docs ||= []; return fn(); };
         return globalThis.navigator?.locks ? navigator.locks.request('saillens:library', run) : run();
       });
       chain = next; return next;
@@ -3407,11 +3558,8 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
     async function save(next) { await db.set(KEY, next); state = next; }
     const live = () => (state?.remote ? state.entries : []).filter(e => !e.removed);
     const entry = id => state?.remote && state.entries.find(e => e.id === id);
-    // A boat chosen here, or one that already has sessions on the site under the same name.
-    const nameOf = boatId => (boats().find(b => b.id === boatId)?.name || '').trim().toLowerCase();
-    const linked = boatId => !!state?.remote && (state.boatIds.includes(boatId) ||
-      (!!nameOf(boatId) && live().some(e => e.boat.trim().toLowerCase() === nameOf(boatId))));
-    const wanted = () => sessions().filter(s => !s.demo && s.duration > 0 && linked(s.boatId) && !entry(s.id)?.removed);
+    const mine = s => !s.demo && s.duration > 0;
+    const wanted = () => sessions().filter(s => mine(s) && !entry(s.id)?.removed && !removing.has(s.id));
     async function login(password) {
       const response = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password}),
         cache: 'no-store', credentials: 'omit', redirect: 'error'});
@@ -3421,27 +3569,30 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       const remote = {id: reply.id, token: reply.token};
       await locked(async () => {
         const known = state?.listId === remote.id;
-        await save({remote, listId: remote.id, revision: 0, boatIds: state?.boatIds || [], entries: known ? state.entries : [], waiting: false});
+        await save({remote, listId: remote.id, revision: 0, entries: known ? state.entries : [], docs: known ? state.docs : [], base: known ? state.base : {}, waiting: false});
       });
+      // Ask the browser not to clear this site's storage when the disk fills up.
+      globalThis.navigator?.storage?.persist?.().catch(() => {});
       say(''); changed?.(); await sync();
     }
     async function logout() {
       clearTimeout(timer);
-      await locked(async () => { if (state) await save({...state, remote: null, listId: '', revision: 0, entries: [], waiting: false}); });
+      await locked(async () => { if (state) await save({...state, remote: null, listId: '', revision: 0, entries: [], docs: [], base: {}, waiting: false}); });
       failures = []; say(''); changed?.();
     }
     async function pull() {
       const latest = await SL.cloudVersion(state.remote);
       if (latest.revision <= state.revision) return;
       const result = await SL.cloudPull(state.remote), index = readIndex(result.payload);
-      const entries = mergeIndex(state.entries, index.entries), news = !same(entries, state.entries);
-      await save({...state, revision: result.revision, entries, waiting: !same(entries, index.entries)});
+      const entries = mergeIndex(state.entries, index.entries), list = mergeIndex(state.docs, index.docs), news = !same(entries, state.entries);
+      if (!same(list, state.docs)) settled = false;
+      await save({...state, revision: result.revision, entries, docs: list, waiting: !same(entries, index.entries) || !same(list, index.docs)});
       if (news) changed?.();
     }
     async function push() {
       for (let attempt = 0; state.waiting; attempt++) {
         try {
-          const payload = {app: 'SailLens', type: TYPE, version: 1, entries: state.entries};
+          const payload = {app: 'SailLens', type: TYPE, version: 2, entries: state.entries, docs: state.docs};
           const result = await SL.cloudPush(state.remote, payload, state.revision);
           await save({...state, revision: result.revision, waiting: false});
         } catch (err) {
@@ -3455,14 +3606,65 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       if (same(entries, state.entries)) return;
       await save({...state, entries, waiting: true}); changed?.();
     }
+    async function setDocs(changes) {
+      const list = mergeIndex(changes, state.docs);
+      if (!same(list, state.docs)) await save({...state, docs: list, waiting: true});
+    }
+    async function syncDocs() {
+      if (baseList !== state.listId) { base = new Map(Object.entries(state.base || {})); baseList = state.listId; settled = false; }
+      if (settled) return;
+      settled = true; // An edit during the rounds below clears it again.
+      let result = {again: true};
+      try {
+        for (let round = 0; result.again && round < 4; round++) {
+          result = await SL.syncDocs({docs, base, entries: () => state.docs, setEntries: setDocs, fail: text => failures.push(text), say});
+        }
+      } catch (err) { settled = false; throw err; }
+      finally { await save({...state, base: Object.fromEntries(base)}); }
+      if (result.waiting || result.again || failures.length) settled = false;
+      await push();
+    }
+    const keepAway = err => !err.status || [429, 503, 507].includes(err.status);
+    /* Sessions deleted elsewhere leave this computer too, unless something here was never sent. */
+    async function clearGone() {
+      for (const e of state.entries) {
+        if (!e.gone || currentId() === e.id || !sessions().some(s => s.id === e.id)) continue;
+        const record = await cloud.record(e.id);
+        if (record?.revision && record.remote.id === e.remote.id && !cloud.waiting(e.id, record)) { await forget(e.id); changed?.(); }
+      }
+    }
+    /* Keep a copy of every session here, so that the work goes on without a connection. */
+    async function download() {
+      if (globalThis.navigator?.connection?.saveData) return;
+      const list = [];
+      for (const e of live()) {
+        if (removing.has(e.id) || currentId() === e.id) continue;
+        if (!sessions().some(s => s.id === e.id)) { list.push(e); continue; }
+        const record = await cloud.record(e.id);
+        if (record?.remote.id === e.remote.id && record.revision < e.rev && !cloud.waiting(e.id, record)) list.push(e);
+      }
+      list.sort((a, b) => (b.start || 0) - (a.start || 0)); room = true;
+      for (const [i, e] of list.entries()) {
+        if (removing.has(e.id)) continue;
+        const space = await globalThis.navigator?.storage?.estimate?.().catch(() => null);
+        if (space?.quota && space.quota - space.usage < ROOM) { room = false; return; }
+        say(`Sessie ${i + 1} van ${list.length} ophalen: ${e.name}`);
+        try { if (await cloud.fetchQuietly(e.id, e.remote)) changed?.(); }
+        catch (err) {
+          if (err.name === 'QuotaExceededError') { room = false; return; }
+          failures.push(e.name + ': ' + err.message); if (keepAway(err)) throw err;
+        }
+      }
+    }
     function sync() {
       clearTimeout(timer);
       return locked(async () => {
         if (!state?.remote || !hosted()) return;
-        running = true; failures = [];
+        running = true; pending = false; failures = [];
         try {
           await pull(); await push();
           await flushLocal?.();
+          await syncDocs();
           const list = wanted(); let at = 0;
           for (const s of list) {
             at++;
@@ -3473,42 +3675,45 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
               catch (err) {
                 failures.push(s.name + ': ' + err.message);
                 // Without a connection or space the next session will not succeed either.
-                if (!err.status || [429, 503, 507].includes(err.status)) throw err;
+                if (keepAway(err)) throw err;
                 continue;
               }
             }
-            if (!record?.revision) continue;
+            if (!record?.revision || !sessions().some(x => x.id === s.id)) continue; // Deleted while it was being sent.
             const old = entry(s.id);
             const row = sessions().find(x => x.id === s.id) || s;
-            const next = {id: s.id, remote: record.remote, rev: record.revision, n: old?.n || 0, removed: false, name: row.name,
+            const next = {id: s.id, remote: record.remote, rev: record.revision, n: old?.n || 0, removed: false, gone: false, name: row.name,
               boat: boats().find(b => b.id === row.boatId)?.name || '', start: row.start ?? null, duration: row.duration};
             if (!old || next.rev > old.rev) { await setEntries([next]); await push(); }
           }
-          say('');
+          await clearGone(); await download();
+          say(room ? '' : 'Er is weinig ruimte in deze browser. Oudere sessies blijven op de site en worden opgehaald als je ze opent.');
         } catch (err) {
           if (err.status === 401 || err.status === 404) { // The team password was changed.
             await save({...state, remote: null}); say('Log opnieuw in met het teamwachtwoord.'); changed?.(); return;
           }
-          say('Synchronisatie uitgesteld. ' + (err.message || 'Controleer je verbinding.'));
+          pending = true; say('Synchronisatie uitgesteld. ' + (err.message || 'Controleer je verbinding.'));
           if (!err.status || err.status === 429 || err.status >= 500) schedule(err.status === 507 ? 600000 : 60000);
           throw err;
         } finally { running = false; progress?.(); }
       });
     }
-    function schedule(delay = 3000) { clearTimeout(timer); timer = setTimeout(() => sync().catch(() => {}), delay); }
-    async function addBoat(boatId) {
-      await locked(async () => { if (state && !state.boatIds.includes(boatId)) await save({...state, boatIds: [...state.boatIds, boatId]}); });
-      changed?.(); await sync();
-    }
-    async function setRemoved(id, removed) {
-      await locked(async () => {
-        const old = entry(id); if (!old || old.removed === removed) return;
-        await setEntries([{...old, removed, n: old.n + 1}]);
-      });
+    function schedule(delay = 3000) { if (!state?.remote || !hosted()) return; clearTimeout(timer); timer = setTimeout(() => sync().catch(() => {}), delay); }
+    /* gone: delete it everywhere instead of only taking it off the list. */
+    async function setRemoved(id, removed, gone = false) {
+      if (removed) removing.add(id);
+      try {
+        await locked(async () => {
+          const old = entry(id); if (!old || old.removed === removed) return;
+          await setEntries([{...old, removed, gone: removed && gone, n: old.n + 1}]);
+        });
+      } finally { removing.delete(id); }
       await sync();
     }
+    // Boats, season days or reports changed here.
+    function noticed() { settled = false; if (state?.remote && hosted()) { pending = true; schedule(); progress?.(); } }
     async function init() {
-      state = await db.get(KEY) || null;
+      state = await db.get(KEY) || null; if (state) state.docs ||= [];
       if (!hosted()) return;
       const revisit = () => { if (state?.remote && !running && !document.hidden && navigator.onLine !== false) schedule(500); };
       window.addEventListener('online', revisit); window.addEventListener('focus', revisit);
@@ -3516,11 +3721,11 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       if (state?.remote) changed?.();
       if (navigator.onLine !== false) await sync().catch(() => {});
     }
-    return {init, login, logout, sync, addBoat, setRemoved, linked, entry, entries: live, hosted,
-      committed(id) { const s = sessions().find(x => x.id === id); if (s && !s.demo && linked(s.boatId)) schedule(); },
+    return {init, login, logout, sync, setRemoved, noticed, entry, entries: live, hosted,
+      committed(id) { const s = sessions().find(x => x.id === id); if (s && mine(s) && state?.remote) { pending = true; schedule(); } },
       uploaded() { if (state?.remote && !running) schedule(500); },
       info: () => ({active: !!state?.remote, online: live().length, removed: (state?.remote ? state.entries : []).filter(e => e.removed),
-        running, message, failures})};
+        running, pending, message, failures})};
   }
   Object.assign(SL, {createCloudLibrary, mergeLibraryIndex: mergeIndex, readLibraryIndex: readIndex});
 })();
@@ -6787,6 +6992,7 @@ const persistSeason = SL.serialWriter(async job => {
   let browserOK = false, fileOK = false, failure = '';
   try { browserOK = await idb.set('season', job.snapshot); } catch (error) { failure = 'Opslaan in de browser mislukte: ' + error.message; }
   if (job.handle) { try { fileOK = await writeLinked(job.handle, job.text); } catch (error) { failure += (failure ? ' ' : '') + 'Opslaan in het bestand mislukte: ' + error.message; } }
+  A.sBrowser = browserOK;
   if (job.rev !== A.sRev) return;
   A.sDirty = job.handle ? !fileOK : !browserOK;
   A.sSaved = [browserOK ? 'Opgeslagen in deze browser.' : '', fileOK ? 'Opgeslagen in ' + job.handle.name + '.' : '', failure, !job.handle && browserOK ? 'Sla het seizoen ook op als bestand voor een back-up.' : ''].filter(Boolean).join(' ');
@@ -6795,7 +7001,7 @@ const persistSeason = SL.serialWriter(async job => {
 });
 function saveSeasonSnapshot() {
   const text = JSON.stringify(A.S), rev = A.sRev = (A.sRev || 0) + 1;
-  A.sDirty = true; A.sSaved = 'Opslaan…';
+  A.sDirty = true; A.sSaved = 'Opslaan…'; WF.noticed();
   return persistSeason({ rev, text, snapshot: JSON.parse(text), handle: A.fh });
 }
 function seasonChanged(save) {
@@ -6846,7 +7052,7 @@ function seasonSync() {
   try {
     const rec = dayOfSession(); if (!rec) return false;
     const next = { ...A.S, days: A.S.days.filter(d => d.session !== s.id && d.id !== rec.id) };
-    SL.seasonMerge(next, [rec]); A.S.days = next.days; seasonChanged(); return true;
+    SL.seasonMerge(next, [rec]); WF.dropDays(A.S.days.filter(d => d.id === rec.id && d.session !== s.id)); A.S.days = next.days; seasonChanged(); return true;
   } catch { return false; } // The same hours are already there from another source, such as a RaceReplay database.
 }
 async function addDays(files) {
@@ -6876,13 +7082,13 @@ R.season = () => {
   const file = h('details', { class: 'card', id: 'season-file', style: 'order:9' }, h('summary', {}, 'Seizoensbestand en import'),
     h('div', { class: 'bar' }, field('Seizoensnaam', h('input', { type: 'text', id: 's-name', value: S.name, style: 'width:220px', onchange: e => { S.name = e.target.value; seasonChanged(); } })),
       h('button', { class: 'primary', disabled: !A.D || A.demo ? '' : null, onclick: () => { addDay(); show('season'); } }, A.D && !A.demo ? `Voeg ${dstr(A.D.sum.t0).slice(0, 10)} toe` : 'Huidige dag toevoegen'), h('button', { onclick: () => $('#s-batch').click() }, 'Meerdere dagen toevoegen…'), h('input', { type: 'file', id: 's-batch', hidden: '', multiple: '', accept: '.csv,.xml,.txt,.log,.pol', onchange: async e => { const fs = [...e.target.files]; if (fs.length) { banner(fs.length + ' bestanden verwerken…'); await addDays(fs); show('season'); } } }), h('button', { onclick: openSeasonFile }, 'Seizoen of RaceReplay-import openen…'), h('button', { onclick: saveSeasonFile }, A.fh ? 'Opslaan als…' : 'Seizoen opslaan…'), fin0,
-      h('button', { class: 'danger', onclick: () => { if (!st.clear) { st.clear = true; show('season'); return; } st.clear = false; A.S.days = A.S.days.filter(d => !days.includes(d)); A.fh = null; seasonChanged(); show('season'); } }, st.clear ? 'Nogmaals klikken om ' + days.length + ' dagen van ' + Boats.name() + ' te wissen' : 'Seizoen van deze boot wissen')),
+      h('button', { class: 'danger', onclick: () => { if (!st.clear) { st.clear = true; show('season'); return; } st.clear = false; A.S.days = A.S.days.filter(d => !days.includes(d)); WF.dropDays(days); A.fh = null; seasonChanged(); show('season'); } }, st.clear ? 'Nogmaals klikken om ' + days.length + ' dagen van ' + Boats.name() + ' te wissen' + (WF.synced() ? ', ook op je andere computers' : '') : 'Seizoen van deze boot wissen')),
     h('p', { class: 'muted', id: 's-saved' }, A.sSaved || ''), others ? h('p', { class: 'muted' }, 'Een opgeslagen seizoensbestand bevat ook de ' + others + (others === 1 ? ' dag' : ' dagen') + ' van je andere boten.') : null,
     h('p', { class: 'muted' }, 'RaceReplay-import: de fasetabel (.xlsx, .csv of .txt) of T_Phase uit Access als CSV. Bewaar je ruwe logs zelf voor herberekening.'));
   c.append(file); c.firstChild.before(c.querySelector('.page-head')); WF.seasonTodo(c);
   if (!days.length) { c.append(card(null, h('p', { class: 'muted' }, 'Je sessies komen hier vanzelf in zodra je ze opent. Een RaceReplay-database lees je in bij Seizoensbestand en import.'))); return; }
   // days
-  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', ''], days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.desc || '', /^notset$/i.test(d.location || '') ? '' : d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || d.src || '', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); if (d.session) { (WF.library.seasonSkip ||= []).push(d.session); WF.touch(); } seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
+  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', ''], days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.desc || '', /^notset$/i.test(d.location || '') ? '' : d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || d.src || '', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); WF.dropDays([d]); if (d.session) { (WF.library.seasonSkip ||= []).push(d.session); WF.touch(); } seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
   if (!on.length) return;
   withScope('season', () => {
     // trend
@@ -6961,7 +7167,7 @@ async function boot() {
   else window.addEventListener('resize',fitCharts);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {if(th==='auto')show(A.tab);});
   A.chart = store.get('saillens-chart'); if (!A.chart || A.chart.type !== 'sailchart') A.chart = SL.newChart(); A.chart.shapes = A.chart.shapes || []; A.chart.cells = A.chart.cells || {};
-  A.S = SL.newSeason(); A.sOff = new Set(); try { const saved = await idb.get('season'); if (saved) { if (saved.app !== 'SailLens' || !Array.isArray(saved.days) || (saved.version != null && ![1, 2].includes(saved.version))) throw new Error('Unsupported season format'); SL.seasonMerge(A.S, saved.days); A.S.name = saved.name || 'Season'; A.sSaved = 'Loaded from this browser.'; } } catch (error) { A.sSaved = 'Could not restore browser data: ' + error.message; } seasonChanged(false);
+  A.S = SL.newSeason(); A.sOff = new Set(); try { const saved = await idb.get('season'); if (saved) { if (saved.app !== 'SailLens' || !Array.isArray(saved.days) || (saved.version != null && ![1, 2].includes(saved.version))) throw new Error('Unsupported season format'); SL.seasonMerge(A.S, saved.days); A.S.name = saved.name || 'Season'; A.sSaved = 'Loaded from this browser.'; } } catch (error) { A.seasonFailed = true; A.sSaved = 'Could not restore browser data: ' + error.message; } seasonChanged(false);
   await WF.init();
 }
 document.addEventListener('DOMContentLoaded', boot);
@@ -7252,7 +7458,7 @@ const WF = (() => {
   const help = text => h('p', { class: 'muted' }, text);
   const notice = text => h('div', { class: 'wf-notice', role: 'status' }, text);
   const safe = fn => async (...args) => { try { return await fn(...args); } catch (e) { banner(e.message, true); } };
-  let savedContent;
+  let savedContent, sentBoats;
   const cloud = SL.createCloudSessions({
     db, currentId: () => session?.id, editStamp: () => revision, isDirty: () => dirty,
     flushLocal: async () => { if (dirty) await persist(); },
@@ -7267,23 +7473,116 @@ const WF = (() => {
       stored.profile.formulas ??= [];
       return {app:'SailLens', type:'cloud-session', version:1, session:stored, boat:profile};
     },
-    applyRemote: receiveSession, openLocal: open, notify: (text, bad) => banner(text, bad),
+    applyRemote: receiveSession, storeRemote: keepSession, openLocal: open, notify: (text, bad) => banner(text, bad),
     uploaded: () => shared.uploaded()
   });
   const shared = SL.createCloudLibrary({
-    db, cloud, sessions: () => library.sessions, boats: () => library.boats,
+    db, cloud, docs: teamDocs(), sessions: () => library.sessions, boats: () => library.boats, currentId: () => session?.id, forget: id => persist(() => forget(id)),
     flushLocal: async () => { if (dirty) await persist(); },
     changed: () => {
       // Do not rebuild the page under someone who is typing in it.
-      if (['home','sessions','manage'].includes(A.tab) && !document.activeElement?.matches('#panes input,#panes select') && !document.querySelector('dialog[open]')) show(A.tab);
+      if ((['home','sessions','manage'].includes(A.tab) || A.tab==='season' && !Regatta.state.id) && !typing()) show(A.tab);
       else { sharedStatus(); if (Boats.active()) STUDIO.chrome(); }
     },
     progress: () => sharedStatus()
   });
+  const typing = () => !!document.activeElement?.matches('#panes input,#panes select,#panes textarea,#panes [contenteditable="true"]') || !!document.querySelector('dialog[open]');
+  /* What the site keeps beside the sessions. The keys say what something is: a boat, the season day of a session, or a regatta report. */
+  function teamDocs() {
+    const dayKey = d => 'day:' + (d.session || d.id), idOf = key => key.slice(key.indexOf(':') + 1), kind = key => key.slice(0, key.indexOf(':'));
+    const rows = () => library.boats.filter(b => !b.example);
+    const span = d => [d.start ?? Math.min(...d.phases.map(p => p.t)), d.end ?? Math.max(...d.phases.map(p => p.t + p.d * 1000))];
+    const clash = (a, b) => { const [s, e] = span(a), [t, f] = span(b); return a.id === b.id || (SL.boatKey(a.boat) === SL.boatKey(b.boat) && s < f && e > t); };
+    function checkBoat(b, id) {
+      if (b.id !== id || !String(b.name || '').trim() || !['formulas', 'channels', 'sails', 'calibrationHistory'].every(k => Array.isArray(b[k])) || !b.cfg) throw new Error('Ongeldig bootprofiel.');
+      SL.compileFormulas(b.formulas); return b;
+    }
+    function applyBoats(list, out) {
+      if (A.tab === 'boat' || !list.length) return; // The form there writes into the profile it shows.
+      for (const c of list) {
+        const i = library.boats.findIndex(b => b.id === idOf(c.key)), now = i < 0 ? null : SL.docText(library.boats[i]);
+        if (now !== c.was) continue;
+        if (!c.data) { out.applied.add(c.key); continue; } // A boat cannot be deleted here.
+        let b; try { b = checkBoat(c.data, idOf(c.key)); } catch { out.unfit.add(c.key); continue; }
+        if (i < 0) library.boats.push(b); else library.boats[i] = b;
+        out.applied.add(c.key);
+      }
+      if (session) savedContent = contentKey(snapshot(false), boat()); // The session itself did not change.
+      if (SL.nameDays(A.S.days, library.boats)) out.season = true;
+      seasonChanged(false);
+    }
+    function applyDays(list, out, onSite) {
+      if (A.seasonFailed || !list.length) return;
+      let days = A.S.days.slice();
+      for (const c of [...list].sort((a, b) => !!a.data - !!b.data)) {
+        const i = days.findIndex(d => dayKey(d) === c.key), old = days[i];
+        if ((old ? SL.docText(old) : null) !== c.was) continue;
+        if (!c.data) {
+          // Taken out of the season elsewhere: opening the session here must not bring it back.
+          if (old.session && library.sessions.some(s => s.id === old.session) && !entryGone(old.session)) library.seasonSkip = [...new Set([...library.seasonSkip || [], old.session])];
+          days.splice(i, 1); out.applied.add(c.key); continue;
+        }
+        const d = c.data;
+        try { SL.seasonMerge({ days: [] }, [d]); if (dayKey(d) !== c.key) throw new Error(); } catch { out.unfit.add(c.key); continue; }
+        SL.nameDays([d], library.boats);
+        const others = days.filter(x => x !== old && clash(x, d));
+        // The same hours twice: what the site already has stays, a day that is only here gives way.
+        if (others.some(x => onSite(dayKey(x)))) { out.unfit.add(c.key); continue; }
+        days = days.filter(x => x !== old && !others.includes(x)); days.push(d); out.applied.add(c.key);
+      }
+      const next = { ...A.S, days: [] }; SL.seasonMerge(next, days); A.S.days = next.days; out.season = true;
+    }
+    async function applyReports(list, out) {
+      const entries = [];
+      for (const c of list) {
+        const id = idOf(c.key), old = library.regattas?.some(x => x.id === id) ? SL.regattaDoc(await db.get('regatta:' + id)) : null;
+        if ((old ? SL.docText(old) : null) !== c.was) continue;
+        if (c.data && SL.regattaDoc(c.data)?.id !== id) { out.unfit.add(c.key); continue; }
+        if (!Regatta.adopt(id, c.data && SL.regattaDoc(c.data))) continue;
+        const keep = doc => { regattas.put(doc); entries.push(['regatta:' + doc.id, doc]); };
+        if (c.data) keep(SL.regattaDoc(c.data)); else { library.regattas = regattas.list().filter(x => x.id !== id); entries.push(['regatta:' + id, null]); }
+        if (c.copy) { keep(c.copy); banner('Het regattarapport ' + old.title + ' is ook op een andere computer aangepast. Jouw versie staat er als kopie naast.'); }
+        out.applied.add(c.key);
+      }
+      return entries;
+    }
+    const entryGone = id => !!shared.entry(id)?.gone;
+    return {
+      async list() {
+        const reports = (await Promise.all(regattas.list().map(r => regattas.read(r.id)))).map(SL.regattaDoc).filter(Boolean);
+        return [...rows().map(b => ({ key: 'boat:' + b.id, data: b })), ...(A.seasonFailed ? [] : A.S.days.map(d => ({ key: dayKey(d), data: d }))), ...reports.map(r => ({ key: 'report:' + r.id, data: r }))];
+      },
+      keepBase: key => kind(key) === 'boat',
+      label: key => kind(key) === 'boat' ? 'Boot ' + (Boats.nameOf(idOf(key)) || '') : kind(key) === 'day' ? 'Seizoensdag ' + (A.S.days.find(d => dayKey(d) === key)?.date || '') : 'Regattarapport ' + (regattas.list().find(r => r.id === idOf(key))?.title || ''),
+      merge(key, ours, theirs, base) {
+        if (kind(key) === 'boat') return { data: SL.mergeBoat(ours, theirs, base) };
+        if (kind(key) === 'day') return { data: (ours.added || 0) > (theirs.added || 0) ? SL.copy(ours) : theirs }; // Worked out from the session: the latest counts.
+        return { data: theirs, copy: { ...SL.copy(ours), id: SL.uid(), title: ours.title + ' (lokale kopie)' } };
+      },
+      dropped: () => [...library.cloudDrops || []],
+      clearDropped(keys) { if (keys.length) { library.cloudDrops = (library.cloudDrops || []).filter(k => !keys.includes(k)); touch(); } },
+      /* Changes from other computers. Whatever was edited here in the meantime is left for the next time. */
+      apply: async (changes, onSite) => { if (dirty) await persist(); return persist(async () => {
+        const out = { applied: new Set(), unfit: new Set(), season: false };
+        if (dirty || typing()) return out;
+        const of = k => changes.filter(c => kind(c.key) === k);
+        const entries = await applyReports(of('report'), out);
+        if (dirty) return { applied: new Set(), unfit: new Set() };
+        applyBoats(of('boat'), out); applyDays(of('day'), out, onSite);
+        await write([...entries, ['workspace', SL.copy(library)]]);
+        if (out.season) { seasonChanged(false); await saveSeasonSnapshot(); if (!A.sBrowser) throw new Error(A.sSaved); }
+        if (['home', 'sessions', 'manage', 'season'].includes(A.tab)) show(A.tab); else STUDIO.chrome();
+        return out;
+      }); }
+    };
+  }
+  /* A day or report that was taken out here has to go everywhere. */
+  function dropDoc(...keys) { if (!shared.info().active || !keys.length) return; library.cloudDrops = [...new Set([...library.cloudDrops || [], ...keys])]; touch(); shared.noticed(); }
+  const dropDays = days => dropDoc(...days.map(d => 'day:' + (d.session || d.id)));
   function sharedStatus() {
-    const e = $('#shared-status'); if (!e) return;
+    status(); const e = $('#shared-status'); if (!e) return;
     const v = shared.info();
-    e.textContent = v.message || (v.active ? v.online + (v.online === 1 ? ' sessie' : ' sessies') + ' op de site' : 'Log in om de sessies van het team te zien.');
+    e.textContent = v.message || (v.active ? v.online + (v.online === 1 ? ' sessie' : ' sessies') + ' op de site' + (v.pending || v.running ? '. Wijzigingen worden verstuurd.' : '. Alles is bijgewerkt.') : 'Niet ingelogd: alles staat alleen in deze browser.');
     const bad = $('#shared-failures'); bad.textContent = v.failures.join(' · '); bad.hidden = !v.failures.length;
   }
   // View state is saved on each device. Moving the cursor or opening a tab
@@ -7325,14 +7624,18 @@ const WF = (() => {
     return clone ? structuredClone(s) : s;
   }
   function status() {
-    const e = $('#wf-save'); if (e) { e.textContent = saveMessage; e.title=saveMessage; e.dataset.state=/^Niet opgeslagen|niet beschikbaar/.test(saveMessage)?'error':dirty?'busy':'ok'; e.className = dirty ? 'chip dirty' : 'chip'; }
+    const e = $('#wf-save'), v = shared.info(), stored = !dirty && v.active && saveMessage === 'Opgeslagen in deze browser';
+    const text = !stored ? saveMessage : v.running ? 'Opgeslagen · synchroniseren…' : v.pending || v.failures.length ? 'Opgeslagen · nog niet alles online' : 'Opgeslagen en online';
+    if (e) { e.textContent = text; e.title=stored && v.message || text; e.dataset.state=/^Niet opgeslagen|niet beschikbaar/.test(saveMessage)?'error':dirty?'busy':'ok'; e.className = dirty ? 'chip dirty' : 'chip'; }
     if ($('#dirty')) $('#dirty').hidden = true;
   }
   function touch() {
     if (loading) return; revision++; dirty = true; saveMessage = 'Wijzigingen opslaan…'; status(); clearTimeout(timer);
     timer = setTimeout(() => persist().catch(() => {}), 500);
   }
-  const persist = SL.serialWriter(async () => {
+  /* Give it a job to run that job between two saves. */
+  const persist = SL.serialWriter(async job => {
+    if (job) return job();
     clearTimeout(timer); const rev = revision, s = snapshot(), next = SL.copy(library);
     const key = s && contentKey(s, boat());
     const changed = !!s && key !== savedContent;
@@ -7346,6 +7649,7 @@ const WF = (() => {
       // Newer edits may have arrived while this transaction was writing.
       if (rev === revision) { library.sessions = next.sessions; library.lastSession = next.lastSession; savedRevision = rev; dirty = false; saveMessage = 'Opgeslagen in deze browser'; A.evDirty = false; }
       if (changed) { cloud.committed(s.id, s.updated); shared.committed(s.id); }
+      const boats = JSON.stringify(next.boats); if (boats !== sentBoats) { sentBoats = boats; shared.noticed(); }
       status(); return true;
     } catch (e) { dirty = true; saveMessage = 'Niet opgeslagen — maak een projectbackup'; status(); banner('Opslaan mislukt: ' + e.message + '. Je kunt het project nog exporteren en opnieuw proberen.', true); throw e; }
   });
@@ -7437,8 +7741,9 @@ const WF = (() => {
     else {
       const local = next.boats[index], versionDifference = (b.revision || 0) - (local.revision || 0);
       // Appending log data may update the boat's polar or sails within its current profile revision.
-      if (versionDifference > 0 || (versionDifference === 0 &&
-          ((b.updated || 0) > (local.updated || 0) || (expectedLocalId && b.updated === local.updated)))) next.boats[index] = b;
+      // Logged in, boats travel by themselves and the copy inside a session can be older.
+      if (!shared.info().active && (versionDifference > 0 || (versionDifference === 0 &&
+          ((b.updated || 0) > (local.updated || 0) || (expectedLocalId && b.updated === local.updated))))) next.boats[index] = b;
     }
     if (existing && (preserveCopy || !expectedLocalId)) {
       const fork = {...existing, id:SL.uid(), name:existing.name + ' (lokale kopie)'};
@@ -7465,6 +7770,21 @@ const WF = (() => {
       show(target && Object.hasOwn(R,target) ? target : 'setup');
     } finally { loading = false; panels.forEach(el => el.inert = false); }
     return true;
+  }
+  /* Keep a session of another computer here without opening it. */
+  function keepSession(payload, {id, free, metaEntry}) {
+    if (payload?.type !== 'cloud-session' || payload.app !== 'SailLens' || payload.version !== 1) throw new Error('Deze sessie is met een andere versie van SailLens gemaakt.');
+    const s = SL.validateSession(payload.session), b = payload.boat;
+    if (!b?.name || s.id !== id || b.id !== s.boatId || s.profile.id !== b.id || !Array.isArray(b.formulas) || !Number.isFinite(s.updated)) throw new Error('Ongeldige online sessie of boot.');
+    return persist(async () => {
+      if (!free()) return false;
+      const existing = library.sessions.some(x => x.id === id) ? await db.get('session:' + id) : null;
+      if (existing) for (const key of deviceView) if (Object.hasOwn(existing, key)) s[key] = existing[key]; else delete s[key];
+      const add = lib => { if (!lib.boats.some(x => x.id === b.id)) lib.boats.push(b); lib.sessions = [...lib.sessions.filter(x => x.id !== id), SL.sessionSummary(s)]; return lib; };
+      if (!free()) return false;
+      await write([['workspace', add(SL.copy(library))], ['session:' + id, s], metaEntry]);
+      add(library); return true;
+    });
   }
   async function open(id) {
     if (dirty) await persist();
@@ -7639,15 +7959,13 @@ const WF = (() => {
     if (next.lastSession === id) next.lastSession = null;
     if (session?.id === id) closeSession();
     await write([['workspace', next], ['session:' + id, null]]); library = next;
-    if (A.S.days.some(d => d.session === id)) { A.S.days = A.S.days.filter(d => d.session !== id); seasonChanged(); }
+    if (A.S.days.some(d => d.session === id)) { dropDays(A.S.days.filter(d => d.session === id)); A.S.days = A.S.days.filter(d => d.session !== id); seasonChanged(); }
   }
   function confirmForget(s) {
     const shown = shared.info().active && shared.entry(s.id), listed = shown && !shown.removed;
-    const alsoOnline = h('input', { type: 'checkbox' });
-    const dlg = PrepDesk.dialog('Sessie verwijderen', h('div', {}, h('p', {}, h('strong', {}, s.name), ' met log, events, fases, notities en rapport verdwijnt uit deze browser en uit het seizoen.'),
-      help(listed ? 'De sessie blijft op de site staan en is daar weer op te halen.' : 'Dit is de enige kopie die SailLens kent. Dit kan niet ongedaan worden gemaakt.'),
-      listed ? h('label', { class: 'field check' }, h('span', {}, 'Ook van de online lijst halen'), alsoOnline) : null,
-      bar(btn('Sessie verwijderen', safe(async () => { const off = alsoOnline.checked; if (dirty) await persist(); await forget(s.id); dlg.remove(); show('home'); banner(s.name + ' is verwijderd.'); if (off) await shared.setRemoved(s.id, true); }), false, { class: 'danger' }))));
+    const dlg = PrepDesk.dialog('Sessie verwijderen', h('div', {}, h('p', {}, h('strong', {}, s.name), ' met log, events, fases, notities en rapport verdwijnt ' + (listed ? 'van al je computers' : 'uit deze browser') + ' en uit het seizoen.'),
+      help(listed ? 'Terugzetten kan via Beheer, bij Online sessies onder Lijst beheren.' : 'Dit is de enige kopie die SailLens kent. Dit kan niet ongedaan worden gemaakt.'),
+      bar(btn('Sessie verwijderen', safe(async () => { if (dirty) await persist(); const off = listed ? shared.setRemoved(s.id, true, true) : null; off?.catch(() => {}); await forget(s.id); dlg.remove(); show('home'); banner(s.name + ' is verwijderd.'); await off; }), false, { class: 'danger' }))));
   }
   // Sessions that were saved before the season followed them.
   function seasonMissing() {
@@ -7691,8 +8009,9 @@ const WF = (() => {
   const regattas = {
     list: () => library.regattas ||= [],
     read: id => db.get('regatta:' + id),
-    async save(doc) { const { id, title, boat, from, to, races, updated } = doc, row = { id, title, boat, from, to, races, updated }, list = regattas.list(), i = list.findIndex(x => x.id === id); if (i < 0) list.push(row); else list[i] = row; await write([['regatta:' + id, doc], ['workspace', SL.copy(library)]]); },
-    async remove(id) { library.regattas = regattas.list().filter(x => x.id !== id); await write([['regatta:' + id, null], ['workspace', SL.copy(library)]]); },
+    put(doc) { const { id, title, boat, from, to, races, updated } = doc, row = { id, title, boat, from, to, races, updated }, list = regattas.list(), i = list.findIndex(x => x.id === id); if (i < 0) list.push(row); else list[i] = row; },
+    async save(doc) { regattas.put(doc); await write([['regatta:' + doc.id, doc], ['workspace', SL.copy(library)]]); shared.noticed(); },
+    async remove(id) { library.regattas = regattas.list().filter(x => x.id !== id); await write([['regatta:' + id, null], ['workspace', SL.copy(library)]]); dropDoc('report:' + id); },
     /* The starts of a day that was stored before the season kept them, worked out from its session. */
     async starts(id) { if (!library.sessions.some(x => x.id === id)) return null; const s = id === session?.id ? null : await db.get('session:' + id), D = s ? process(s) : id === session?.id ? A.D : null; return D ? SL.dayStarts(D) : null; }
   };
@@ -7733,7 +8052,7 @@ const WF = (() => {
       if (doc.opts?.before?.days) doc.opts.before.days = doc.opts.before.days.map(dayId);
       entries.push(['regatta:' + doc.id, doc]); (next.regattas ||= []).push({ id: doc.id, title: doc.title, boat: doc.boat, from: doc.from, to: doc.to, races: doc.races, updated: doc.updated });
     }
-    await write([['workspace', next], ...entries]); library = next; if (restoredSeason) A.S = restoredSeason; seasonChanged(false); show('home'); banner('Project hersteld als aparte boten: ' + [...names.values()].join(', ') + '. Kies ze links bovenaan; je bestaande sessies blijven beschikbaar.');
+    await write([['workspace', next], ...entries]); library = next; if (restoredSeason) A.S = restoredSeason; seasonChanged(false); shared.noticed(); show('home'); banner('Project hersteld als aparte boten: ' + [...names.values()].join(', ') + '. Kies ze links bovenaan; je bestaande sessies blijven beschikbaar.');
   }
   const seasonTried = new Set();
   function afterShow() {
@@ -7865,7 +8184,7 @@ const WF = (() => {
       const d=seasonDay(s.id),listed=shared.entry(s.id),go=safe(()=>s.online?cloud.join(s.online.remote):open(s.id));
       const row=[h('button',{type:'button',class:'open-session',onclick:go,title:s.online?'Haalt de sessie op en bewaart een kopie in deze browser':'Open '+s.name},s.name),
         shortDate(s.start),...(brief?[]:[s.duration?dur(s.duration).slice(0,5):'–']),wind(d),pct(dayMean(d,'VMG%','Upwind')),pct(dayMean(d,'VMG%','Downwind')),
-        ...(withSite?[h('span',{class:'where'},s.online?'Op de site':listed&&!listed.removed?'Hier en op de site':'Alleen hier')]:[]),
+        ...(withSite?[h('span',{class:'where'},s.online?'Nog niet opgehaald':listed&&!listed.removed?'Gesynchroniseerd':'Alleen hier')]:[]),
         ...(brief?[]:[s.online?btn('Ophalen en openen',go,false,{title:'Haalt de sessie op en bewaart een kopie in deze browser'}):s.duration?btn('Replay',safe(async()=>{await open(s.id);show('replay');})):btn('Log toevoegen',go)])];
       row._attrs={'data-month':month(s.start),'data-id':s.id,onclick:e=>{if(!e.target.closest('button'))go();}};
       return row;
@@ -7948,6 +8267,7 @@ const WF = (() => {
   function todoList() {
     const missing=seasonMissing(),events=Regatta.todo(),b=Boats.profile(),drafts=(A.demo?[]:session?.reportItems||[]).filter(i=>i.noteState==='draft').length,line=(text,...go)=>h('div',{},h('span',{},text),...go);
     return [
+      shared.hosted()&&!shared.info().active?line('Je gegevens staan alleen in deze browser',btn('Inloggen om te synchroniseren',()=>{show('manage');$('#team-password')?.focus();})):null,
       ...looseDays(),
       missing.length?line(missing.length===1?'1 sessie staat nog niet in het seizoen':missing.length+' sessies staan nog niet in het seizoen',addMissing(missing,'home')):null,
       session&&!session.raw?line(session.name+' heeft nog geen log',btn('Log toevoegen',()=>show('setup'))):null,
@@ -8006,15 +8326,14 @@ const WF = (() => {
     for(const type of ['input','change'])password.addEventListener(type,e=>e.stopPropagation());
     const loginButton=h('button',{type:'submit',class:'primary'},'Inloggen');
     const body=site.active?[
-      help('Iedereen met het teamwachtwoord kan deze sessies openen, bewerken en van de lijst halen.'),
-      bar(...library.boats.filter(b=>!b.example&&!shared.linked(b.id)&&library.sessions.some(s=>s.boatId===b.id&&s.duration&&!s.demo))
-        .map(b=>btn('Zet '+b.name+' op de site',safe(()=>shared.addBoat(b.id)),true)),btn('Nu bijwerken',safe(()=>shared.sync())),btn('Uitloggen',safe(()=>shared.logout()))),
+      help('Sessies, boten met hun polars, seizoensdagen en regattarapporten staan vanzelf op elke computer waar je bent ingelogd. Iedereen met het teamwachtwoord kan ze openen, bewerken en verwijderen.'),
+      bar(btn('Nu bijwerken',safe(()=>shared.sync())),btn('Uitloggen',safe(()=>shared.logout()))),
       site.online||site.removed.length?h('details',{},h('summary',{},'Lijst beheren'),
         help('Van de lijst halen verwijdert geen gegevens. Een sessie die al in een browser staat, blijft daar.'),
         table(['Sessie','Start log',''],[...shared.entries(),...site.removed].map(e=>[(e.boat?e.boat+' · ':'')+e.name,
           e.start!=null?new Date(e.start).toISOString().slice(0,16).replace('T',' '):'–',
           btn(e.removed?'Terugzetten':'Van de lijst halen',safe(()=>shared.setRemoved(e.id,!e.removed)))]))):null
-    ]:[h('form',{class:'bar',onsubmit:safe(async e=>{
+    ]:[help('Log in om met dezelfde sessies, boten, polars, seizoensdagen en regattarapporten te werken op elke computer. Alles wat hier staat gaat dan vanzelf naar de site, voor iedereen met het teamwachtwoord.'),h('form',{class:'bar',onsubmit:safe(async e=>{
       e.preventDefault();loginButton.disabled=true;
       const text=password.value;password.value='';password.blur();
       try{await shared.login(text);}finally{loginButton.disabled=false;}
@@ -8024,7 +8343,7 @@ const WF = (() => {
   function backupCard(withExample) {
     const file=h('input',{type:'file',accept:'.json',hidden:'',onchange:e=>e.target.files[0]&&importFiles([e.target.files[0]])});
     return card(withExample?'Backup en voorbeeld':'Backup',help('Een backup bevat alle boten. Een import voegt aparte kopieën van de boten en sessies toe.'),
-      bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(persist)),withExample?example():null));
+      bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(() => persist())),withExample?example():null));
   }
   function manage() {
     const c=pane('manage'),name=h('input',{id:'new-boat-name',placeholder:'Bijvoorbeeld Cape 31','aria-label':'Nieuwe bootnaam'}),now=Boats.active(),loose=looseDays();
@@ -8663,9 +8982,9 @@ const WF = (() => {
     catch (e) { saveMessage = 'Opslag niet beschikbaar'; banner(e.message + '. Gebruik projectexport om je werk te bewaren.', true); }
     loading = true;
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
-    seasonChanged(SL.nameDays(A.S.days, library.boats) > 0); show('home'); loading = false; status(); await cloud.init(); await shared.init();
+    seasonChanged(SL.nameDays(A.S.days, library.boats) > 0); show('home'); loading = false; status(); sentBoats = JSON.stringify(library.boats); await cloud.init(); await shared.init();
   }
-  return { regattas, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { regattas, confirmForget, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, synced: () => shared.info().active, noticed: () => shared.noticed(), dropDays, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();
 
 'use strict';
@@ -9479,6 +9798,8 @@ const Regatta=(()=>{
  async function flush(){clearTimeout(timer);timer=null;const doc=state.doc;if(!doc)return;try{await WF.regattas.save(doc);}catch(e){banner('Het regattarapport is niet opgeslagen: '+e.message,true);}}
  function touch(){if(state.doc)state.doc.updated=Date.now();clearTimeout(timer);timer=setTimeout(flush,400);}
  async function open(id){if(timer)await flush();state.id=id;state.doc=null;if(id){const doc=SL.regattaDoc(await WF.regattas.read(id));if(state.id!==id)return;if(!doc){state.id=null;banner('Dit rapport staat niet meer in deze browser.',true);}state.doc=doc;}redraw();$('.work main')?.scrollTo?.(0,0);}
+ /* The report as another computer left it, or null when it was removed. Not while it has changes that are still to be kept. */
+ function adopt(id,doc){if(state.id!==id)return true;if(timer||state.busy)return false;if(doc)state.doc=doc;else leave();return true;}
  /* Changes when the phases of one of the days change, not when a day is only stored again. */
  const marks=new WeakMap();
  function mark(d){if(!marks.has(d)){let x=5381;const s=JSON.stringify(d.phases);for(let i=0;i<s.length;i++)x=(x*33^s.charCodeAt(i))|0;marks.set(d,d.id+':'+x);}return marks.get(d);}
@@ -9684,11 +10005,11 @@ if(!beforeSet)beforeKey=earlier[0]?.days.join()||'';
   c.append(h('div',{class:'page-head'},h('h2',{},'Regattarapport'),button('Zelf dagen kiezen…',()=>dialog(null),false,{id:'regatta-new'})));
   const span=(a,b)=>SL.shortDay(a,'nl')+(a!==b?' t/m '+SL.shortDay(b,'nl'):'')+' '+b.slice(0,4);
   if(reports.length)c.append(card('Gemaakt',table(['Naam','Periode','Races','Bijgewerkt',''],[...reports].sort((a,b)=>b.updated-a.updated).map(r=>[{t:r.title,c:'b'},span(r.from,r.to),r.races,new Date(r.updated).toLocaleDateString('nl-NL'),h('span',{class:'bar'},button('Openen',()=>open(r.id),true),button('Verwijderen',()=>{
-   const d=PrepDesk.dialog('Rapport verwijderen',h('div',{},h('p',{},h('strong',{},r.title),' verdwijnt met alle teksten uit deze browser. De dagen zelf blijven staan.'),bar(button('Rapport verwijderen',async()=>{await WF.regattas.remove(r.id);d.remove();redraw();},false,{class:'danger'}))));},false,{class:'danger'}))]))));
+   const d=PrepDesk.dialog('Rapport verwijderen',h('div',{},h('p',{},h('strong',{},r.title),' verdwijnt met alle teksten '+(WF.synced()?'van al je computers':'uit deze browser')+'. De dagen zelf blijven staan.'),bar(button('Rapport verwijderen',async()=>{await WF.regattas.remove(r.id);d.remove();redraw();},false,{class:'danger'}))));},false,{class:'danger'}))]))));
   c.append(card('Voorstel',NL('Racedagen die dicht bij elkaar liggen horen bij één evenement. Je kunt de dagen en de naam nog aanpassen.'),groups.length?table(['Evenement','Periode','Racedagen',''],groups.map(g=>[{t:g.name,c:'b'},span(g.from,g.to),g.raceDays.length,button('Rapport maken…',()=>dialog(g),true)])):NL(reports.length?'Voor alle evenementen in het seizoen is al een rapport.':'Nog geen evenement gevonden: daarvoor zijn minstens twee racedagen van één boot nodig, met races in het eventbestand.')));
  }
  window.addEventListener('pagehide',()=>{if(timer)flush();});
- return {render,open,todo,leave,dialog,make,build,refresh,state,GROUPS};
+ return {render,open,adopt,todo,leave,dialog,make,build,refresh,state,GROUPS};
 })();
 
 'use strict';
@@ -11823,7 +12144,7 @@ const FolderImport = (() => {
         if (error) { failed++; r.note.textContent = 'Niet geladen: ' + error; } else { ok++; r.done = true; r.box.checked = false; r.box.disabled = true; r.note.textContent = 'Geladen'; }
       }
       running = false; boatName.disabled = false; close.textContent = 'Sluiten'; count();
-      status.textContent = `${ok} ${ok === 1 ? 'dag' : 'dagen'} geladen` + (failed ? `, ${failed} niet gelukt` : '') + '.' + (WF.onlineBoat(boatName.value) ? ' Ze worden nu op de site gezet; houd dit venster open.' : '');
+      status.textContent = `${ok} ${ok === 1 ? 'dag' : 'dagen'} geladen` + (failed ? `, ${failed} niet gelukt` : '') + '.' + (WF.synced() ? ' Ze worden nu op de site gezet; houd dit venster open.' : '');
     };
   }
   return {pick, review};

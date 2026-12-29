@@ -269,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
         if not db.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone():
             clear_unused_blocks(db)
             count, = db.execute("SELECT count(*) FROM sessions WHERE created >= unixepoch()-3600").fetchone()
-            if count >= 240:
+            if count >= 2000:
                 raise Problem(429, "Te veel nieuwe sessies. Probeer het later opnieuw.")
             check_space(self.server.database, 4096)
             db.execute("INSERT INTO sessions(id,secret) VALUES(?,?)", (session_id, secret))
