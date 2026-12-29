@@ -86,6 +86,21 @@ test('a restored backup becomes a separate boat with its own season',async()=>{
   await a.run('WF.importProject(backup)');assert.equal(a.run('A.S.days.length'),8);assert.equal(a.run('Boats.name()'),'Cape 31');assert.equal(a.run('Boats.days().length'),2);
   await a.run("WF.switchBoat('cape 31 (import)')");assert.equal(a.run('Boats.days().length'),2);assert.equal(a.run('WF.seasonMissing().length'),0);
   assert.equal(a.run('seasonSync()'),true);assert.equal(a.run('A.S.days.length'),8,'the original keeps its day');
+  // Reports refer to the day by its id, also after the original is gone
+  const id=a.run('A.S.days.find(d=>d.session===WF.session.id).id');a.run("A.S.days=A.S.days.filter(d=>/import/.test(d.boat));seasonChanged(false)");
+  assert.equal(a.run('seasonSync()'),true);assert.equal(a.run('A.S.days.find(d=>d.session===WF.session.id).id'),id);
   await a.run('WF.importProject(backup)');assert.ok(a.run("Boats.list().some(g=>g.name==='J/70 (import 2)')"));assert.deepEqual(a.errors,[]);
+ }finally{a.close();}
+});
+test('days loaded with an event file of an unknown boat do not end up with the active boat',async()=>{
+ const a=await app();try{
+  await a.run(seed);
+  const stamp=i=>new Date(Date.UTC(2026,7,1,10)+i*1000).toISOString(),file=(name,text)=>({name,text:async()=>text});
+  const log=['Time,BSP,TWA,TWS',...Array.from({length:600},(_,i)=>[stamp(i),7,i<300?45:-45,12].join(','))].join('\n');
+  const ev=boat=>`<daysail>${boat?`<boat val="${boat}" />`:''}<date val="2026-08-01" /><events><event date="2026-08-01" time="10:01:00" type="RaceStartGun" attribute="1" /></events></daysail>`;
+  a.w.batch=[file('log.csv',log),file('dag.xml',ev('Sun Fast'))];await a.run('addDays(batch)');
+  assert.equal(a.run('A.S.days.at(-1).boat'),'Sun Fast');assert.equal(a.run('Boats.days().length'),2);assert.match(a.text('#banner'),/Sun Fast horen nog bij geen boot/);
+  a.run('A.S.days.pop()');a.w.batch=[file('log.csv',log),file('dag.xml',ev(''))];await a.run('addDays(batch)');
+  assert.equal(a.run('A.S.days.at(-1).boat'),'Cape 31');assert.deepEqual(a.errors,[]);
  }finally{a.close();}
 });

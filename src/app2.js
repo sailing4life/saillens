@@ -200,7 +200,9 @@ function dayOfSession() {
   if (WF.session) {
     rec.session = WF.session.id; rec.boat = Boats.nameOf(WF.session.boatId) || rec.boat;
     // The same log can be kept for two boats, for example after restoring a backup.
-    if (A.S.days.some(d => d.id === rec.id && d.session !== rec.session && SL.boatKey(d.boat) !== SL.boatKey(rec.boat))) rec.id += '|' + WF.session.boatId;
+    // Once told apart they stay apart: regatta reports refer to the id.
+    const mark = '|' + WF.session.boatId;
+    if (A.S.days.some(d => d.session === rec.session ? d.id.endsWith(mark) : d.id === rec.id && SL.boatKey(d.boat) !== SL.boatKey(rec.boat))) rec.id += mark;
   }
   return rec;
 }
@@ -234,9 +236,9 @@ async function addDays(files) {
     const logOff = ev ? SL.eventLogOffset(lg.raw, ev) : A.cfg.logOff;
     const cfg = { ...A.cfg, tStart: null, tEnd: null, evOff: ev ? ev.evOff : A.cfg.evOff, logOff, dispOff: ev ? ev.evOff - logOff : A.cfg.dispOff };
     try { const D = SL.analyse(lg.raw, { events: ev, polar, cfg, calib: A.calib }), r = calAll(D.phases, D.magVar), m = (ev && ev.meta) || {};
-      const rec = SL.dayRecord(D, { ...m, boat: SL.boatResolver(WF.library.boats)(m.boat)?.name || seasonBoat() }, { polar: pname || (D.polarSrc === 'log' ? 'Expedition targets' : D.polarSrc), cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
+      const rec = SL.dayRecord(D, { ...m, boat: m.boat ? SL.boatResolver(WF.library.boats)(m.boat)?.name || m.boat : seasonBoat() }, { polar: pname || (D.polarSrc === 'log' ? 'Expedition targets' : D.polarSrc), cal: { score: r.score, k: r.bsp.err ? null : r.bsp.k, delta: r.bsp.err ? null : r.bsp.delta, awa: r.awa.err ? null : r.awa.read } });
       SL.seasonMerge(A.S, [rec]); added++; out.push(`${rec.date}${rec.boat !== Boats.name() ? ' voor ' + rec.boat : ''} (${rec.phases.length} fases${ev ? '' : ', geen eventbestand'})`); } catch (e) { bad.push(lg.name + ' (' + e.message + ')'); } }
-  seasonChanged(); banner(`${added} dagen toegevoegd: ${out.join(', ')}.` + (bad.length ? ' Niet gebruikt: ' + bad.join(', ') + '.' : ''), !added);
+  seasonChanged(); banner(`${added} dagen toegevoegd: ${out.join(', ')}.${looseNote()}` + (bad.length ? ' Niet gebruikt: ' + bad.join(', ') + '.' : ''), !added);
 }
 async function openSeasonFile() { if (window.showOpenFilePicker) { try { const [fh] = await window.showOpenFilePicker({ types: [{ description: 'SailLens season or RaceReplay phase export', accept: { 'application/json': ['.json'], 'text/csv': ['.csv', '.txt'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); const f = await fh.getFile(), t = await SL.readSeasonFile(f, seasonBoat()); seasonImport(t, f.name); show('season'); } catch (e) { if (e.name !== 'AbortError') banner(e.message, true); } } else $('#s-file').click(); }
 async function saveSeasonFile() { const name = (A.S.name || 'season').replace(/[^\w-]+/g, '_') + '.saillens.json'; if (window.showSaveFilePicker) { try { A.fh = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'SailLens season', accept: { 'application/json': ['.json'] } }] }); await saveSeasonSnapshot(); show('season'); } catch (e) { if (e.name !== 'AbortError') banner(e.message, true); } } else dl(name, JSON.stringify(A.S)); }
