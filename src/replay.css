@@ -43,7 +43,7 @@
   body.desk-mode main{min-height:550px}
 }
 #replay-track-select[aria-pressed=true]{color:var(--accent-ink);background:var(--accent)}
-#t-home table,#t-replay .replay-list table{width:100%}
+#t-home table,#t-sessions table,#t-replay .replay-list table{width:100%}
 #t-home .tbl td,#t-home .tbl th{padding:9px 14px}
 #t-home>.scroll{background:var(--surface);border:1px solid var(--line);border-radius:6px}
 #t-home .bar{margin:0}

@@ -5,7 +5,7 @@ const Regatta=(()=>{
  const {T,label,modeName,tacks,help,h4}=DayReport.tools,NL=t=>h('p',{class:'muted'},t),button=(t,on,primary=false,attrs={})=>h('button',{type:'button',class:primary?'primary':'',onclick:on,...attrs},t);
  const state={id:null,doc:null,busy:''};let timer=null;
  const GROUPS=[['notes','Conclusies vooraan'],['days','Dagen en races'],['before','Vergelijking met een eerder evenement'],['perday','Per dag'],['wind','Per windsterkte'],['tack','Per boeg'],['sails','Per zeil'],['modes','Hoge en lage mode'],['trim','Trim op target'],['starts','Starts'],['turns','Manoeuvres'],['cal','Kalibratie per dag']];
- const boatOf=name=>WF.library.boats.find(b=>b.name===name),daysOf=ids=>ids.map(id=>A.S.days.find(d=>d.id===id)).filter(Boolean).sort((a,b)=>a.date.localeCompare(b.date)||(a.start||0)-(b.start||0));
+ const boatOf=name=>SL.boatResolver(WF.library.boats)(name),daysOf=ids=>ids.map(id=>A.S.days.find(d=>d.id===id)).filter(Boolean).sort((a,b)=>a.date.localeCompare(b.date)||(a.start||0)-(b.start||0));
  const redraw=()=>show('season'),clock=(t,off)=>new Date(t+(off||0)*36e5).toISOString().slice(11,16);
 
  /* ---- keeping it ---- */
@@ -155,7 +155,7 @@ const Regatta=(()=>{
   const own=boatOf(days[0]?.boat)?.polar?.rows,rows=own?.length?own:days.filter(d=>d.recipe?.polarRows?.length).at(-1)?.recipe.polarRows;if(!rows)return 'day';const key=SL.polarKey(rows);return choices.find(p=>p.key===key)?.id??'day';
  }
  function dialog(group,doc=null){
-  const boat=doc?.boat||group?.boat||SeasonLab.state.filter.boat||A.S.days.at(-1).boat||'Boat',list=daysOf(A.S.days.filter(d=>(d.boat||'Boat')===boat).map(d=>d.id)),setup=boatOf(boat)?.reportSetup||{},groups=SL.regattaGroups(A.S.days,1).filter(g=>g.boat===boat),choices=SeasonLab.polars();
+  const boat=Boats.name()||'Boat',own=Boats.days(),list=daysOf(own.map(d=>d.id)),setup=boatOf(boat)?.reportSetup||{},groups=SL.regattaGroups(own,1),choices=SeasonLab.polars();
   const o=SL.copy(doc?.opts||{racing:true,lang:setup.lang||'en',author:setup.author||'',groups:GROUPS.map(g=>g[0])}),picked=new Set(doc?.days||group?.raceDays||[]),firsts={...(doc?.firsts||{})},sectionsOn=new Set(o.groups),message=h('p',{role:'alert'}),numbers=new Map();
   let named=!!doc,polarSet=!!doc,beforeSet=!!doc,polar=doc?(o.polar?choices.find(p=>p.key===SL.polarKey(o.polar.rows))?.id??'kept':'day'):'day',beforeKey=o.before?.days?.join()||'';
   const title=h('input',{id:'regatta-title',maxlength:200,oninput:e=>{named=!!e.target.value.trim();}});title.value=doc?.title||group?.name||'';
@@ -167,7 +167,7 @@ const Regatta=(()=>{
    if(!polarSet)polar=defaultPolar(days,choices);const ps=sel('regatta-polar',['day',...(polar==='kept'?['kept']:[]),...choices.map(p=>p.id)],polar,v=>{polar=v;polarSet=true;update();});[...ps.options].forEach(x=>{x.textContent=x.value==='day'?'Zoals per dag opgeslagen':x.value==='kept'?o.polar.name:choices.find(p=>p.id===x.value).name;});polarBox.replaceChildren(ps);
    earlier=groups.filter(g=>days.length&&g.to<days[0].date&&!g.days.some(id=>picked.has(id))).map(g=>({name:g.name,days:g.raceDays}));if(earlier.length>1)earlier.push({name:o.lang==='nl'?'alle eerdere racedagen':'all earlier race days',days:earlier.flatMap(g=>g.days),all:true});
    if(o.before&&!earlier.some(g=>g.days.join()===o.before.days.join()))earlier.push(o.before);
-   const bare=days.filter(d=>{const i=d.keys.indexOf('VMG%');return i<0||!d.phases.some(p=>fin(p.v[i]));});polarNote.hidden=polar!=='day'||!bare.length;polarNote.textContent='Zonder targets: '+bare.map(d=>SL.shortDay(d.date,'nl')).join(', ')+'. Deze dagen ontbreken dan in alle vergelijkingen met de target. '+(choices.length?'Kies hierboven één polar voor alle dagen.':'Laad eerst een polar bij Boten; daarna kun je die hier kiezen.');
+   const bare=days.filter(d=>{const i=d.keys.indexOf('VMG%');return i<0||!d.phases.some(p=>fin(p.v[i]));});polarNote.hidden=polar!=='day'||!bare.length;polarNote.textContent='Zonder targets: '+bare.map(d=>SL.shortDay(d.date,'nl')).join(', ')+'. Deze dagen ontbreken dan in alle vergelijkingen met de target. '+(choices.length?'Kies hierboven één polar voor alle dagen.':'Laad eerst een polar bij Bootinstellingen; daarna kun je die hier kiezen.');
 if(!beforeSet)beforeKey=earlier[0]?.days.join()||'';
    const bs=sel('regatta-before',['',...earlier.map(g=>g.days.join())],earlier.some(g=>g.days.join()===beforeKey)?beforeKey:'',v=>{beforeKey=v;beforeSet=true;});[...bs.options].forEach(x=>{x.textContent=earlier.find(g=>g.days.join()===x.value)?.name||'Niet vergelijken';});beforeBox.replaceChildren(bs);};
   const rows=list.map(d=>{const text=h('span',{class:'muted'}),input=h('input',{type:'number',min:1,max:99,'aria-label':'Nummer van de eerste race op '+d.date,style:'width:58px',onchange:e=>{const v=Math.round(+e.target.value);if(v>0&&v<100)firsts[d.id]=v;else delete firsts[d.id];update();}});numbers.set(d.id,{input,text});
@@ -181,7 +181,7 @@ if(!beforeSet)beforeKey=earlier[0]?.days.join()||'';
     await fillStarts(days,t=>{message.textContent=t;});message.textContent='Rapport wordt gemaakt…';await new Promise(r=>setTimeout(r,20));
     const p=choices.find(p=>p.id===polar),b=earlier.find(g=>beforeKey&&g.days.join()===beforeKey),next=SL.regattaDoc({id:doc?.id||SL.uid(),items:doc?.items||[],trash:doc?.trash||[],title:title.value.trim()||SL.regattaName(days),boat,days:days.map(d=>d.id),firsts:Object.fromEntries(Object.entries(firsts).filter(([id])=>picked.has(id))),
      opts:{racing:o.racing,lang:o.lang,author:o.author||'',groups:on,polar:p?{name:p.name,rows:SL.copy(p.rows)}:polar==='kept'?o.polar:null,before:b?{name:b.name,days:b.days}:null}});
-    const skipped=build(next),own=boatOf(boat);if(own){own.reportSetup={...own.reportSetup,lang:o.lang,author:o.author||''};WF.touch();}
+    const skipped=build(next),owner=Boats.profile();if(owner){owner.reportSetup={...owner.reportSetup,lang:o.lang,author:o.author||''};WF.touch();}
     await WF.regattas.save(next);state.id=next.id;state.doc=next;d.remove();SeasonLab.open('report');$('.work main')?.scrollTo?.(0,0);banner('Regattarapport gemaakt met '+next.items.length+' onderdelen.'+(skipped.length?' Overgeslagen: '+skipped.join('; ')+'.':''));
    }catch(e){message.textContent=e.message;start.disabled=false;}
   },true,{id:'regatta-make'});
@@ -208,15 +208,18 @@ if(!beforeSet)beforeKey=earlier[0]?.days.join()||'';
    edit:{boat:()=>boatOf(doc.boat),touch,colors:['Day'],phases:mode=>{const days=daysOf(doc.days);return SL.regattaPool(days,SL.regattaRaces(days,doc.firsts),{racing:o.racing}).filter(p=>p.mode===mode);},vars:()=>withScope('season',varList),has:k=>A.SK.has(k),refresh:(item,key)=>refresh(doc,item,key),ready:()=>whole,lang:()=>o.lang,stamp:()=>({})}});
   const first=c.querySelector('.bar');first?.prepend(button('Alle rapporten',()=>open(null),false,{id:'regatta-back'}));
  }
+ /* Events of this boat without a report. */
+ const todo=()=>{const made=Boats.reports();return SL.regattaGroups(Boats.days()).filter(g=>!made.some(r=>r.from<=g.to&&r.to>=g.from));};
+ function leave(){if(timer)flush();state.id=null;state.doc=null;}
  function render(c){
   if(state.id){if(state.doc)page(c,state.doc);else c.append(h('p',{role:'status'},'Rapport openen…'));return;}
-  const reports=WF.regattas.list(),groups=SL.regattaGroups(A.S.days).filter(g=>!reports.some(r=>r.boat===g.boat&&r.from<=g.to&&r.to>=g.from));
+  const reports=Boats.reports(),groups=todo();
   c.append(h('div',{class:'page-head'},h('h2',{},'Regattarapport'),button('Zelf dagen kiezen…',()=>dialog(null),false,{id:'regatta-new'})));
   const span=(a,b)=>SL.shortDay(a,'nl')+(a!==b?' t/m '+SL.shortDay(b,'nl'):'')+' '+b.slice(0,4);
-  if(reports.length)c.append(card('Gemaakt',table(['Naam','Boot','Periode','Races','Bijgewerkt',''],[...reports].sort((a,b)=>b.updated-a.updated).map(r=>[{t:r.title,c:'b'},r.boat,span(r.from,r.to),r.races,new Date(r.updated).toLocaleDateString('nl-NL'),h('span',{class:'bar'},button('Openen',()=>open(r.id),true),button('Verwijderen',()=>{
+  if(reports.length)c.append(card('Gemaakt',table(['Naam','Periode','Races','Bijgewerkt',''],[...reports].sort((a,b)=>b.updated-a.updated).map(r=>[{t:r.title,c:'b'},span(r.from,r.to),r.races,new Date(r.updated).toLocaleDateString('nl-NL'),h('span',{class:'bar'},button('Openen',()=>open(r.id),true),button('Verwijderen',()=>{
    const d=PrepDesk.dialog('Rapport verwijderen',h('div',{},h('p',{},h('strong',{},r.title),' verdwijnt met alle teksten uit deze browser. De dagen zelf blijven staan.'),bar(button('Rapport verwijderen',async()=>{await WF.regattas.remove(r.id);d.remove();redraw();},false,{class:'danger'}))));},false,{class:'danger'}))]))));
-  c.append(card('Voorstel',NL('Racedagen die dicht bij elkaar liggen horen bij één evenement. Je kunt de dagen en de naam nog aanpassen.'),groups.length?table(['Evenement','Boot','Periode','Racedagen',''],groups.map(g=>[{t:g.name,c:'b'},g.boat,span(g.from,g.to),g.raceDays.length,button('Rapport maken…',()=>dialog(g),true)])):NL(reports.length?'Voor alle evenementen in het seizoen is al een rapport.':'Nog geen evenement gevonden: daarvoor zijn minstens twee racedagen van één boot nodig, met races in het eventbestand.')));
+  c.append(card('Voorstel',NL('Racedagen die dicht bij elkaar liggen horen bij één evenement. Je kunt de dagen en de naam nog aanpassen.'),groups.length?table(['Evenement','Periode','Racedagen',''],groups.map(g=>[{t:g.name,c:'b'},span(g.from,g.to),g.raceDays.length,button('Rapport maken…',()=>dialog(g),true)])):NL(reports.length?'Voor alle evenementen in het seizoen is al een rapport.':'Nog geen evenement gevonden: daarvoor zijn minstens twee racedagen van één boot nodig, met races in het eventbestand.')));
  }
  window.addEventListener('pagehide',()=>{if(timer)flush();});
- return {render,open,dialog,make,build,refresh,state,GROUPS};
+ return {render,open,todo,leave,dialog,make,build,refresh,state,GROUPS};
 })();

@@ -5,7 +5,7 @@ const WF = (() => {
   const db = SL.createStore(indexedDB), write = SL.serialWriter(entries => db.setMany(entries));
   let saveMessage = 'Opslag wordt geopend…', analysisMode = 'Overzicht', reviewMode = 'Fases', mobileView = 'Beide', selectedKey = null;
   const analysisTabs = new Set(['analysis', 'summary', 'perf', 'xy', 'man', 'wind', 'polar', 'sails', 'ml']);
-  const boat = () => library.boats.find(b => b.id === session?.boatId) || library.boats[0];
+  const boat = () => library.boats.find(b => b.id === session?.boatId) || Boats.profile();
   const btn = (label, fn, primary = false, attrs = {}) => h('button', { type: 'button', class: primary ? 'primary' : '', onclick: fn, ...attrs }, label);
   const help = text => h('p', { class: 'muted' }, text);
   const notice = text => h('div', { class: 'wf-notice', role: 'status' }, text);
@@ -33,8 +33,8 @@ const WF = (() => {
     flushLocal: async () => { if (dirty) await persist(); },
     changed: () => {
       // Do not rebuild the page under someone who is typing in it.
-      if (A.tab === 'home' && !document.activeElement?.matches('#t-home input') && !document.querySelector('dialog[open]')) show('home');
-      else sharedStatus();
+      if (['home','sessions','manage'].includes(A.tab) && !document.activeElement?.matches('#panes input,#panes select') && !document.querySelector('dialog[open]')) show(A.tab);
+      else { sharedStatus(); if (Boats.active()) STUDIO.chrome(); }
     },
     progress: () => sharedStatus()
   });
@@ -75,7 +75,7 @@ const WF = (() => {
     if (!session) return null;
     const s = { ...session, raw: A.raw, events: A.events, polar: A.polar ? { rows: A.polar.rows, src: A.polar.src } : null, chart: A.chart,
       cfg: A.cfg, calib: A.calib || SL.CAL0, files: A.files, cur: A.cur, view: A.view,
-      tab: ['home', 'boat', 'season'].includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
+      tab: GLOBAL_TABS.includes(A.tab) ? (session.tab || 'setup') : A.tab, demo: A.demo,
       ui: { filt: A.filt, cst: A.cst, xst: A.xst, st: A.st, fst: A.fst, pvst: A.pvst, mnst: A.mnst, rst: A.rst, est: A.est, pol: A.pol, analysisMode, reviewMode, mobileView, selectedKey, sheets: Sheets.dump() }, updated: Date.now() };
     const common=Sheets.common();if(common){s.analysisFilter=common.filter||{};s.selections={...s.selections,analysis:common.range||null};}
     if(s.manoeuvrePairs)s.manoeuvrePairs=Object.fromEntries(Object.entries(s.manoeuvrePairs).filter(([,p])=>
@@ -139,6 +139,7 @@ const WF = (() => {
     const switched = session?.id !== s.id;
     Sheets.before();
     session = s;
+    if (library.boats.some(b => b.id === s.boatId)) (library.lastByBoat ||= {})[s.boatId] = s.id;
     Object.assign(A, { raw: s.raw, events: s.events, polar: s.polar ? SL.makePolar(s.polar.rows, s.polar.src) : null, chart: s.chart || SL.newChart(), cfg: s.cfg,
       calib: s.calib, files: s.files, cur: s.cur || 0, view: s.view || { z: 1, x: 0, y: 0 }, D: D || null, demo: !!s.demo, scope: 'day', ml: {}, evDirty: false,
       filt: { sails: '', leg: '', tack: '', day: '' }, cst: undefined, xst: undefined, st: undefined, fst: undefined, pvst: undefined, mnst: undefined, rst: undefined, est: undefined, pol: undefined });
@@ -146,6 +147,30 @@ const WF = (() => {
     Sheets.load(s.ui?.sheets);
     analysisMode = s.ui?.analysisMode || 'Overzicht'; reviewMode = s.ui?.reviewMode || 'Fases'; mobileView = s.ui?.mobileView || 'Beide'; selectedKey = s.ui?.selectedKey || null;
     if (switched) savedContent = contentKey(snapshot(false), boat());
+    Boats.follow(s.boatId);
+  }
+  // Leave no log, polar or correction of the previous boat behind.
+  function closeSession() {
+    clearTimeout(timer); Sheets.before(); session = null; dirty = false; selectedKey = null;
+    Object.assign(A, { raw: null, D: null, events: null, polar: null, cfg: { ...SL.DEF, dispOff: 0 }, calib: SL.copy(SL.CAL0), chart: SL.newChart(), files: {}, demo: false, scope: 'day', cur: 0, ml: {}, evDirty: false });
+  }
+  /* Another boat: put its last session ready and stay on a screen that both boats have. */
+  async function switchBoat(key, tab = GLOBAL_TABS.includes(A.tab) ? A.tab : 'home') {
+    if (dirty) await persist();
+    const group = Boats.list().find(g => g.key === key); if (!group) return;
+    const own = library.sessions.filter(s => group.ids.includes(s.boatId));
+    const id = group.ids.map(b => library.lastByBoat?.[b]).find(id => own.some(s => s.id === id)) || latest(own)[0]?.id;
+    let failed = '';
+    closeSession(); library.lastSession = null; Boats.choose(key);
+    if (id) {
+      banner('Laatste sessie van ' + group.name + ' openen…'); await new Promise(r => setTimeout(r, 0));
+      loading = true;
+      try { const s = SL.validateSession(await db.get('session:' + id)), D = process(s); adopt(s, D); library.lastSession = id; }
+      catch (e) { closeSession(); failed = 'De laatste sessie van ' + group.name + ' kon niet worden geopend: ' + e.message; }
+      finally { loading = false; }
+    }
+    show(tab); if (failed) banner(failed, true); else banner('');
+    await write([['workspace', SL.copy(library)]]);
   }
   async function receiveSession(payload, {preserveCopy, expectedLocalId, stillCurrent, openFromLink, metaEntry}) {
     if (payload?.type !== 'cloud-session' || payload.app !== 'SailLens' || payload.version !== 1)
@@ -190,7 +215,7 @@ const WF = (() => {
     try {
       await write(entries);
       const stayOnTab = expectedLocalId && session?.id === incoming.id &&
-        !(openFromLink && ['home','boat','season'].includes(A.tab));
+        !(openFromLink && GLOBAL_TABS.includes(A.tab));
       const target = stayOnTab ? A.tab : incoming.tab;
       library = next; loading = true;
       adopt(incoming,data); savedContent = contentKey(snapshot(false),boat());
@@ -370,7 +395,7 @@ const WF = (() => {
   async function forget(id) {
     const next = SL.copy(library); next.sessions = next.sessions.filter(s => s.id !== id);
     if (next.lastSession === id) next.lastSession = null;
-    if (session?.id === id) { session = null; A.raw = null; A.D = null; A.events = null; dirty = false; clearTimeout(timer); }
+    if (session?.id === id) closeSession();
     await write([['workspace', next], ['session:' + id, null]]); library = next;
     if (A.S.days.some(d => d.session === id)) { A.S.days = A.S.days.filter(d => d.session !== id); seasonChanged(); }
   }
@@ -384,22 +409,25 @@ const WF = (() => {
   }
   // Sessions that were saved before the season followed them.
   function seasonMissing() {
-    const have = new Set(A.S.days.map(d => d.session)), dates = new Set(A.S.days.map(d => d.date));
-    return library.sessions.filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id));
+    const days = Boats.days(), have = new Set(days.map(d => d.session)), dates = new Set(days.map(d => d.date));
+    return Boats.sessions().filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id));
+  }
+  function addMissing(list, back) {
+    const add = btn(list.length === 1 ? 'Toevoegen' : 'Alles toevoegen', safe(async () => {
+      add.disabled = true; let n = 0;
+      for (const [i, s] of list.entries()) { banner(`Sessie ${i + 1} van ${list.length} verwerken: ${s.name}`); await open(s.id); if (seasonSync()) n++; }
+      show(back); banner(n + (n === 1 ? ' sessie' : ' sessies') + ' toegevoegd' + (n < list.length ? '. ' + (list.length - n) + ' niet: open die sessie om te zien wat er ontbreekt.' : '.'));
+    }), true);
+    return add;
   }
   function seasonTodo(c) {
     const list = seasonMissing(); if (!list.length) return;
     const text = h('span', { role: 'status' }, list.length === 1 ? '1 sessie staat nog niet in het seizoen.' : list.length + ' sessies staan nog niet in het seizoen.');
-    const add = btn(list.length === 1 ? 'Toevoegen' : 'Alles toevoegen', safe(async () => {
-      add.disabled = true; let n = 0;
-      for (const [i, s] of list.entries()) { banner(`Sessie ${i + 1} van ${list.length} verwerken: ${s.name}`); await open(s.id); if (seasonSync()) n++; }
-      show('season'); banner(n + (n === 1 ? ' sessie' : ' sessies') + ' toegevoegd' + (n < list.length ? '. ' + (list.length - n) + ' niet: open die sessie om te zien wat er ontbreekt.' : '.'));
-    }), true);
-    c.querySelector('.page-head').after(h('section', { class: 'card todo' }, h('div', {}, text, add)));
+    c.querySelector('.page-head').after(h('section', { class: 'card todo' }, h('div', {}, text, addMissing(list, 'season'))));
   }
   // Load one day of a folder. Each entry of logs lists the same recording, best version first.
   async function importDay(name, logs, events) {
-    let b = library.boats.find(x => !x.example && x.name.trim().toLowerCase() === name.toLowerCase());
+    let b = library.boats.filter(x => !x.example && SL.boatKey(x.name) === SL.boatKey(name)).sort((x, y) => (y.id === Boats.profile()?.id) - (x.id === Boats.profile()?.id))[0] || SL.boatResolver(library.boats.filter(x => !x.example))(name);
     if (!b) { b = SL.newBoat(name); library.boats.push(b); touch(); }
     if (!session || session.boatId !== b.id || session.raw || session.sources.length || session.demo) await create(b.id);
     const id = session.id;
@@ -437,19 +465,37 @@ const WF = (() => {
     const incoming = SL.decodeProject(text); if (dirty) await persist();
     const next = SL.copy(library), entries = [], boatMap = new Map();
     // Restore as new boats/sessions so an old backup cannot silently overwrite newer work.
-    for (const b of incoming.boats) { const id = SL.uid(); boatMap.set(b.id, id); next.boats.push({ ...b, id, name: b.name + ' (import)' }); }
-    for (const old of incoming.sessions) { const s = { ...old, id: SL.uid(), boatId: boatMap.get(old.boatId) }; s.profile.id = s.boatId;
+    const find = SL.boatResolver(incoming.boats), names = new Map(), taken = new Set(next.boats.map(b => SL.boatKey(b.name))), sessionMap = new Map(), dayMap = new Map();
+    for (const b of incoming.boats) {
+      const id = SL.uid(); let name = b.name + ' (import)'; for (let i = 2; taken.has(SL.boatKey(name)); i++) name = b.name + ' (import ' + i + ')';
+      boatMap.set(b.id, id); next.boats.push({ ...b, id, name, aliases: [] }); names.set(b.id, name); taken.add(SL.boatKey(name));
+    }
+    for (const old of incoming.sessions) { const s = { ...old, id: SL.uid(), boatId: boatMap.get(old.boatId) }; s.profile.id = s.boatId; sessionMap.set(old.id, s.id);
       const signatures=new Map();for(const v of s.analysisVersions||[]){const previous=v.signature;v.input.id=s.id;v.input.boatId=s.boatId;v.input.profile.id=s.boatId;v.signature=SL.preparationKey(v.input);signatures.set(previous,v.signature);}
       for(const item of [...(s.reportItems||[]),...(s.reportTrash||[])])for(const state of [item,...(item.history||[])])if(signatures.has(state.signature))state.signature=signatures.get(state.signature);
       process(s); entries.push(['session:' + s.id, s]); next.sessions.push(SL.sessionSummary(s)); }
-    for (const old of Array.isArray(incoming.regattas) ? incoming.regattas : []) { const doc = SL.regattaDoc(old); if (!doc) continue; doc.id = SL.uid(); entries.push(['regatta:' + doc.id, doc]); (next.regattas ||= []).push({ id: doc.id, title: doc.title, boat: doc.boat, from: doc.from, to: doc.to, races: doc.races, updated: doc.updated }); }
+    // The days go with the restored boat, beside the days of the original.
+    const boatName = name => { const b = find(name); return b ? names.get(b.id) : name; }, dayId = id => dayMap.get(id) || id;
     let restoredSeason = null;
-    if (incoming.season) { restoredSeason = SL.copy(A.S); SL.seasonMerge(restoredSeason, incoming.season.days); entries.push(['season', restoredSeason]); }
-    await write([['workspace', next], ...entries]); library = next; if (restoredSeason) { A.S = restoredSeason; seasonChanged(false); } show('home'); banner('Project hersteld als aparte bootprofielen; je bestaande sessies blijven beschikbaar.');
+    if (incoming.season) {
+      const there = new Set(A.S.days.map(d => d.id)), days = incoming.season.days.map(d => {
+        const b = find(d.boat); if (!b) return d;
+        const id = there.has(d.id) ? d.id + '|' + boatMap.get(b.id) : d.id; dayMap.set(d.id, id);
+        return { ...d, id, boat: names.get(b.id), ...(d.session ? { session: sessionMap.get(d.session) } : {}) };
+      });
+      restoredSeason = SL.copy(A.S); SL.seasonMerge(restoredSeason, days); entries.push(['season', restoredSeason]);
+    }
+    for (const old of Array.isArray(incoming.regattas) ? incoming.regattas : []) {
+      const doc = SL.regattaDoc(old); if (!doc) continue;
+      doc.id = SL.uid(); doc.boat = boatName(doc.boat); doc.days = doc.days.map(dayId); doc.firsts = Object.fromEntries(Object.entries(doc.firsts || {}).map(([id, n]) => [dayId(id), n]));
+      if (doc.opts?.before?.days) doc.opts.before.days = doc.opts.before.days.map(dayId);
+      entries.push(['regatta:' + doc.id, doc]); (next.regattas ||= []).push({ id: doc.id, title: doc.title, boat: doc.boat, from: doc.from, to: doc.to, races: doc.races, updated: doc.updated });
+    }
+    await write([['workspace', next], ...entries]); library = next; if (restoredSeason) A.S = restoredSeason; seasonChanged(false); show('home'); banner('Project hersteld als aparte boten: ' + [...names.values()].join(', ') + '. Kies ze links bovenaan; je bestaande sessies blijven beschikbaar.');
   }
   const seasonTried = new Set();
   function afterShow() {
-    if (session && !['home','boat','season'].includes(A.tab)) session.tab=A.tab;
+    if (session && !GLOBAL_TABS.includes(A.tab)) session.tab=A.tab;
     $('#status').textContent=session?session.name+(A.demo?' · voorbeeld':''):'';
     // A session from another computer arrives with its analysis; only the season here does not know it yet.
     if (session && A.tab === 'analysis' && !seasonTried.has(session.id) && STUDIO.current() && !A.S.days.some(d => d.session === session.id)) { seasonTried.add(session.id); seasonSync(); }
@@ -553,44 +599,46 @@ const WF = (() => {
     map.addEventListener('pointerup', e => { if (geo && !mapDrag?.moved) { let best = -1, dist = 900; for (let i = lo; i < hi; i++) { const d = (geo.X(i) - e.offsetX) ** 2 + (geo.Y(i) - e.offsetY) ** 2; if (d < dist) { best = i; dist = d; } } if (best >= 0) A.cur = best; } mapDrag = null; draw(); touch(); });
     DeskUI.observe(box.querySelector('.wf-timeviews'),draw);
   }
-  function home() {
-    const c = pane('home'), name = h('input', { id: 'new-boat-name', placeholder: 'Bijvoorbeeld Cape 31', 'aria-label': 'Nieuwe bootnaam' });
-    const file = h('input', { type: 'file', accept: '.json', hidden: '', onchange: e => e.target.files[0] && importFiles([e.target.files[0]]) });
-    const example=btn('Bekijk voorbeeld',safe(async()=>{
-      let b=library.boats.find(b=>b.example);
-      if(!b){b=SL.newBoat('Voorbeeldboot');b.example=true;library.boats.push(b);}
-      await create(b.id,true);
-    }));
-    const recent=[...library.sessions].sort((a,b)=>(b.start??b.created??0)-(a.start??a.created??0));
-    const site=shared.info(),withSite=site.active;
-    const onlineOnly=shared.entries().filter(e=>!recent.some(s=>s.id===e.id));
-    const items=[...recent,...onlineOnly.map(e=>({...e,online:e}))].sort((a,b)=>(b.start??b.created??0)-(a.start??a.created??0));
-    const month=t=>t==null?'Nog geen log':new Date(t).toLocaleDateString('nl-NL',{timeZone:'UTC',month:'long',year:'numeric'});
-    const seasonDays=new Map(A.S.days.filter(d=>d.session).map(d=>[d.session,d]));
-    const avg=(d,mode)=>{const k=d?.keys.indexOf('VMG%')??-1;return k<0?NaN:SL.mean(d.phases.filter(p=>p.m===SL.MODES.indexOf(mode)).map(p=>p.v[k]).filter(fin));};
-    const dayWind=d=>{const k=d?.keys.indexOf('TWS')??-1;return k<0?NaN:SL.mean(d.phases.map(p=>p.v[k]).filter(fin));};
-    const pct=v=>fin(v)?h('span',{class:v>=100?'good':''},f1(v,0)+'%'):'–';
+  const latest = list => [...list].sort((a,b)=>(b.start??b.created??0)-(a.start??a.created??0));
+  const seasonDay = id => A.S.days.find(d=>d.session===id);
+  const dayMean = (d,key,mode) => { const k=d?.keys.indexOf(key)??-1; return k<0?NaN:SL.mean(d.phases.filter(p=>!mode||p.m===SL.MODES.indexOf(mode)).map(p=>p.v[k]).filter(fin)); };
+  const pct = v => fin(v)?h('span',{class:v>=100?'good':''},f1(v,0)+'%'):'–';
+  const wind = d => fin(dayMean(d,'TWS'))?f1(dayMean(d,'TWS'),0)+' kn':'–';
+  const shortDate = t => t!=null?new Date(t).toLocaleDateString('nl-NL',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'}):'–';
+  const onlineOnly = entries => entries.filter(e=>!library.sessions.some(s=>s.id===e.id));
+  const plural = (n,one,many) => n+' '+(n===1?one:many);
+  // Every session of the active boat, here or only on the site.
+  const boatSessions = () => latest([...Boats.sessions(),...onlineOnly(Boats.entries()).map(e=>({...e,online:e}))]);
+  /* The profile of the active boat. Data that came in under a bare name gets a profile the first time one is needed. */
+  function ownProfile() {
+    const known=Boats.profile(); if(known)return known;
+    const name=Boats.name(); if(!name)throw new Error('Voeg eerst een boot toe.');
+    const b=SL.newBoat(name);library.boats.push(b);library.activeBoat=b.id;touch();return b;
+  }
+  const newSession = () => btn('Nieuwe sessie',safe(()=>create(ownProfile().id)),true,{id:'new-session'});
+  const loadFolder = (label='Map laden',primary=false) => btn(label,()=>FolderImport.pick(),primary,{title:'Kies een map met logs en eventbestanden; elke vaardag wordt een sessie'});
+  function sessionTable(items,brief=false) {
+    const withSite=!brief&&shared.info().active,month=t=>t==null?'Nog geen log':new Date(t).toLocaleDateString('nl-NL',{timeZone:'UTC',month:'long',year:'numeric'});
     const rows=items.map(s=>{
-      const boatName=s.online?s.boat||'Boot':library.boats.find(b=>b.id===s.boatId)?.name||'Boot',d=seasonDays.get(s.id);
-      const go=safe(()=>s.online?cloud.join(s.online.remote):open(s.id));
-      const row=[h('button',{type:'button',class:'open-session',onclick:go,title:s.online?'Haalt de sessie op en bewaart een kopie in deze browser':'Open '+s.name},s.name),boatName,
-        s.start!=null?new Date(s.start).toLocaleDateString('nl-NL',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'}):'–',s.duration?dur(s.duration).slice(0,5):'–',
-        fin(dayWind(d))?f1(dayWind(d),0)+' kn':'–',pct(avg(d,'Upwind')),pct(avg(d,'Downwind')),
-        ...(withSite?[h('span',{class:'where'},s.online?'Op de site':shared.entry(s.id)&&!shared.entry(s.id).removed?'Hier en op de site':'Alleen hier')]:[]),
-        s.online?btn('Ophalen en openen',go,false,{title:'Haalt de sessie op en bewaart een kopie in deze browser'}):s.duration?btn('Replay',safe(async()=>{await open(s.id);show('replay');})):btn('Log toevoegen',go)];
+      const d=seasonDay(s.id),listed=shared.entry(s.id),go=safe(()=>s.online?cloud.join(s.online.remote):open(s.id));
+      const row=[h('button',{type:'button',class:'open-session',onclick:go,title:s.online?'Haalt de sessie op en bewaart een kopie in deze browser':'Open '+s.name},s.name),
+        shortDate(s.start),...(brief?[]:[s.duration?dur(s.duration).slice(0,5):'–']),wind(d),pct(dayMean(d,'VMG%','Upwind')),pct(dayMean(d,'VMG%','Downwind')),
+        ...(withSite?[h('span',{class:'where'},s.online?'Op de site':listed&&!listed.removed?'Hier en op de site':'Alleen hier')]:[]),
+        ...(brief?[]:[s.online?btn('Ophalen en openen',go,false,{title:'Haalt de sessie op en bewaart een kopie in deze browser'}):s.duration?btn('Replay',safe(async()=>{await open(s.id);show('replay');})):btn('Log toevoegen',go)])];
       row._attrs={'data-month':month(s.start),'data-id':s.id,onclick:e=>{if(!e.target.closest('button'))go();}};
       return row;
     });
-    const boats=library.boats.map(b=>[b.name,library.sessions.filter(s=>s.boatId===b.id).length,
-      bar(btn('Nieuwe sessie',safe(()=>create(b.id))),btn('Instellingen',()=>{WF.editBoatId=b.id;show('boat');}))]);
-    const search=h('input',{id:'session-search',type:'search',placeholder:'Sessies zoeken',title:'Zoek boot, sessie of datum','aria-label':'Sessies zoeken'});
-    const grid=table(['Sessie','Boot','Dag','Duur','Wind','VMG aan de wind','VMG voor de wind',...(withSite?['Opslag']:[]),''],rows);
-    const columns=8+(withSite?1:0);
+    const grid=table(['Sessie','Dag',...(brief?[]:['Duur']),'Wind','VMG aan de wind','VMG voor de wind',...(withSite?['Opslag']:[]),...(brief?[]:[''])],rows);
+    for(const row of grid.querySelectorAll('tbody tr'))if(row.dataset.id===session?.id)row.classList.add('current-session');
+    return grid;
+  }
+  function sessionsPage() {
+    const c=pane('sessions'),items=boatSessions(),online=onlineOnly(Boats.entries()),grid=sessionTable(items),columns=grid.querySelectorAll('th').length;
     for(const row of [...grid.querySelectorAll('tbody tr')]){
-      if(row.dataset.id===session?.id)row.classList.add('current-session');
       if(row.dataset.month!==row.previousElementSibling?.dataset.month)row.before(h('tr',{class:'month','data-month':row.dataset.month},h('td',{colspan:columns},row.dataset.month)));
     }
     const empty=help('Geen sessies gevonden.');empty.hidden=true;
+    const search=h('input',{id:'session-search',type:'search',placeholder:'Sessies zoeken',title:'Zoek sessie of datum','aria-label':'Sessies zoeken'});
     search.oninput=()=>{
       let count=0;
       const text=search.value.trim().toLowerCase(),months=new Set();
@@ -601,6 +649,29 @@ const WF = (() => {
       for(const row of grid.querySelectorAll('tr.month'))row.hidden=!months.has(row.dataset.month);
       empty.hidden=count!==0;
     };
+    const fetchAll=online.length>1?btn('Alle '+online.length+' ophalen',safe(async()=>{
+      for(const [i,e] of online.entries()){banner(`Sessie ${i+1} van ${online.length} ophalen: ${e.name}`);await cloud.join(e.remote);}
+      show('sessions');banner(online.length+' sessies opgehaald.');
+    }),false,{title:'Bewaart van elke sessie een kopie in deze browser, zodat het seizoen hier compleet is'}):null;
+    const named=Boats.name();
+    c.append(h('div',{class:'page-head'},h('h2',{},['Sessies',named].filter(Boolean).join(' · ')),items.length>5?search:null,fetchAll,...(named?[loadFolder(),newSession()]:[btn('Boot toevoegen',()=>show('home'),true)])),
+      items.length?h('section',{class:'card session-list'},grid,empty):h('section',{class:'card'},help(named?'Nog geen sessies van '+named+'. Laad een map met logs of begin een nieuwe sessie.':'Voeg eerst een boot toe.')));
+  }
+  function trackPreview() {
+    // The loaded log, or a deterministic training dataset without creating a session.
+    const demo=A.D?null:SL.demo();
+    const D=A.D||SL.analyse(demo.raw,{events:demo.events,polar:demo.polar,cfg:{...SL.DEF,evOff:2,dispOff:2},skipPhases:true});
+    const map=h('canvas',{'aria-label':'GPS-track met bootsnelheid'}),box=h('div',{class:'preview-canvas'},map);
+    return {D,demo,box,draw:()=>drawMap(map,{data:D,v:'BSP',w:box.clientWidth||520,h:box.clientHeight||290})};
+  }
+  const example = () => btn('Bekijk voorbeeld',safe(async()=>{
+    let b=library.boats.find(b=>b.example);
+    if(!b){b=SL.newBoat('Voorbeeldboot');b.example=true;library.boats.push(b);}
+    await create(b.id,true);
+  }));
+  /* Before there is a boat: how to begin. */
+  function welcome(c) {
+    const name=h('input',{id:'new-boat-name',placeholder:'Bijvoorbeeld Cape 31','aria-label':'Nieuwe bootnaam'});
     const upload=h('input',{id:'first-files',type:'file',multiple:'',accept:'.csv,.log,.xml,.pol,.txt','aria-label':'Log, events of polar'});
     const drop=h('div',{class:'wf-drop initial-files'},DeskUI.icon('setup'),h('b',{},'Eén dag'),help('Log, events en polar. Sleep ze hierheen of kies ze.'),upload);
     let queued=[];
@@ -612,35 +683,90 @@ const WF = (() => {
       const listing=bar(h('span',{},queued.map(f=>f.name).join(' · ')),remove);
       drop.querySelector('.bar')?.remove();drop.append(listing);upload.hidden=true;
     };
+    const start=card('Begin met je eigen data',h('div',{class:'start-choices'},
+      h('div',{class:'start-choice'},DeskUI.icon('sessions'),h('b',{},'Een heel seizoen'),help('Kies de map met je logs en eventbestanden. SailLens zoekt ze per dag bij elkaar.'),loadFolder('Map kiezen',true)),
+      h('div',{class:'start-choice'},drop,bar(field('Boot',name),addBoat(name,()=>queued)))));
+    const {demo,D,box,draw}=trackPreview(),metric=(label,v)=>h('div',{},h('small',{},label),h('strong',{},v)),stats=SL.replayStats(D,SL.replayMask(D,{}),D.i0,D.i1);
+    c.append(h('div',{class:'session-library'},h('div',{class:'page-head'},h('h2',{},'Welkom bij SailLens')),start,siteCard(),backupCard(false)),
+      h('section',{class:'session-preview','aria-label':'Sessievoorbeeld'},
+        h('header',{},h('div',{},h('small',{},'Voorbeeld'),h('h3',{},demo?demo.events.meta.location+' · '+demo.events.meta.date:session.name)),example()),
+        h('div',{class:'preview-values'},metric('Duur',dur(D.i1-D.i0)),metric('Ø BSP · kn',f1(stats.values.BSP,2)),metric('Ø TWS · kn',f1(stats.values.TWS,1)),metric('Manoeuvres',D.mans.length)),box));
+    sharedStatus();DeskUI.observe(box,draw);
+  }
+  /* Season days under a name that no boat has: say which boat sailed them. */
+  function looseDays() {
+    return Boats.loose().map(g=>{
+      const own=library.boats.filter(b=>!b.example),pick=h('select',{'aria-label':'Boot voor de dagen van '+g.name},own.map(b=>h('option',{value:b.id},b.name)));
+      if(own.some(b=>b.id===Boats.profile()?.id))pick.value=Boats.profile().id;
+      return h('div',{class:'loose-days'},h('span',{},plural(g.days,'dag','dagen')+' van “'+g.name+'” '+(g.days===1?'hoort':'horen')+' nog bij geen boot'),pick,
+        btn('Koppelen',()=>{const to=Boats.nameOf(pick.value);Boats.link(g.name,pick.value);show(A.tab);banner('De dagen van '+g.name+' horen nu bij '+to+'.');}));
+    });
+  }
+  /* What is left to do for this boat. Each line has the button that does it. */
+  function todoList() {
+    const missing=seasonMissing(),events=Regatta.todo(),b=Boats.profile(),drafts=(A.demo?[]:session?.reportItems||[]).filter(i=>i.noteState==='draft').length,line=(text,...go)=>h('div',{},h('span',{},text),...go);
+    return [
+      ...looseDays(),
+      missing.length?line(missing.length===1?'1 sessie staat nog niet in het seizoen':missing.length+' sessies staan nog niet in het seizoen',addMissing(missing,'home')):null,
+      session&&!session.raw?line(session.name+' heeft nog geen log',btn('Log toevoegen',()=>show('setup'))):null,
+      drafts?line(plural(drafts,'tekst','teksten')+' in het rapport van '+session.name+' nakijken',btn('Openen',()=>show('report'))):null,
+      events.length?line(events.length===1?events[0].name+' heeft nog geen regattarapport':events.length+' evenementen hebben nog geen regattarapport',btn(events.length===1?'Maken':'Bekijken',()=>{SeasonLab.open('report');if(events.length===1)Regatta.dialog(events[0]);})):null,
+      b&&!b.example&&!b.polar?line('Deze boot heeft nog geen polar',btn('Toevoegen',()=>Workbench.polarDialog(b))):null
+    ].filter(Boolean);
+  }
+  function home() {
+    const c=pane('home'),boatNow=Boats.active();
+    if(!boatNow){welcome(c);return;}
+    const items=boatSessions(),days=Boats.days(),more=(label,go)=>h('button',{type:'button',class:'more',onclick:go},label),part=(title,link,...kids)=>h('section',{class:'home-part'},h('header',{},h('h3',{},title),link),...kids);
+    const sailed=[...items.map(s=>s.start).filter(t=>t!=null),...days.map(d=>Date.parse(d.date))],last=sailed.length?new Date(Math.max(...sailed)).toLocaleDateString('nl-NL',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}):'';
+    const head=h('div',{class:'home-head'},h('div',{},h('h2',{},boatNow.name),help([plural(items.length,'sessie','sessies'),last&&'laatst gevaren op '+last].filter(Boolean).join(' · '))),loadFolder(),newSession());
+    let draw=null;
+    const metric=(label,v)=>h('div',{},h('small',{},label),h('strong',{},v));
+    const resume=()=>{
+      if(session&&A.D){
+        const D=A.D,d=seasonDay(session.id),stats=SL.replayStats(D,SL.replayMask(D,session.reviews),D.i0,D.i1),preview=trackPreview(),legs=SL.replayBlocks(D).filter(b=>b.race),races=new Set(legs.map(l=>l.race)).size;draw=preview.draw;
+        const up=dayMean(d,'VMG%','Upwind'),down=dayMean(d,'VMG%','Downwind');
+        const links=legs.length?h('nav',{class:'home-legs','aria-label':'Open een rak in Replay'},h('b',{},'Naar rak'),legs.map(leg=>btn('R'+leg.race+'.'+leg.leg,()=>Workbench.openInterval(leg.lo,leg.hi,leg.race),false,
+          {'data-course':leg.mode,title:leg.mode+' · '+tstr(iT(leg.lo))+' – '+tstr(iT(leg.hi))}))):null;
+        return part('Verder waar je was',null,h('div',{class:'home-resume'},preview.box,h('div',{},h('h4',{},session.name),help([dstr(iT(D.i0)).slice(0,10),races?plural(races,'race','races'):''].filter(Boolean).join(' · ')),
+          h('div',{class:'home-values'},fin(up)?metric('VMG aan de wind',f1(up,0)+'%'):metric('Ø BSP',f1(stats.values.BSP,1)+' kn'),fin(down)?metric('VMG voor de wind',f1(down,0)+'%'):metric('Manoeuvres',D.mans.length),metric('Wind',f1(stats.values.TWS,0)+' kn'),metric('Duur',dur(D.i1-D.i0).slice(0,5))),
+          bar(btn('Overzicht',()=>STUDIO.openAnalysis('analysis'),true,{title:'Open het overzicht van deze sessie'}),btn('Replay',()=>show('replay')),btn('Rapport',()=>show('report'))))),links);
+      }
+      return part(items.length?'Kies een sessie':'Begin met deze boot',null,help(items.length?'Open een sessie uit de lijst hieronder om verder te gaan.':'Laad een map met logs en eventbestanden, of begin een sessie voor één dag.'));
+    };
+    const todo=todoList(),trend=h('canvas',{'aria-label':'VMG% per dag'}),points=days.map(d=>({d,up:dayMean(d,'VMG%','Upwind'),dn:dayMean(d,'VMG%','Downwind')})).filter(x=>fin(x.up)||fin(x.dn)).slice(-12);
+    c.append(h('div',{class:'boat-home'},head,
+      h('div',{class:'home-row'},resume(),part('Nog te doen',null,h('div',{class:'home-todo'},todo.length?todo:help('Alles is bijgewerkt.')))),
+      h('div',{class:'home-row'},part('Laatste sessies',items.length?more('Alle sessies',()=>show('sessions')):null,items.length?h('div',{class:'session-list'},sessionTable(items.slice(0,6),true)):help('Nog geen sessies.')),
+        part('Seizoen',days.length?more('Open seizoen',()=>SeasonLab.open('overview')):null,points.length>1?[legend([[css('--s1'),'VMG% aan de wind'],[css('--s2'),'VMG% voor de wind']]),h('div',{class:'home-trend'},trend)]:help(days.length?'De trend verschijnt vanaf twee dagen met targets.':'Sessies komen vanzelf in het seizoen zodra je ze opent.')))));
+    const chart=()=>{
+      const vals=points.flatMap(x=>[x.up,x.dn]).filter(fin),p=plot(trend,{xr:[-.4,points.length-.6],yr:[Math.min(98,...vals)-1,Math.max(101,...vals)+1],h:190,ysuf:'%',xfmt:v=>Number.isInteger(v)&&points[v]?SL.shortDay(points[v].d.date,'nl'):''});p.zero(100);
+      for(const [k,col,name]of [['up',css('--s1'),'aan de wind'],['dn',css('--s2'),'voor de wind']]){p.line(points.map((x,i)=>[i,x[k]]),col,2);points.forEach((x,i)=>p.dot(i,x[k],col,x.d.date+' · '+f1(x[k])+'% '+name,null,false,4));}
+    };
+    DeskUI.observe(c.firstElementChild,()=>{draw?.();if(points.length>1)chart();});
+  }
+  function addBoat(name,queued=()=>[]) {
     const add=btn('Boot toevoegen',safe(async()=>{
       add.disabled=true;
       try{
+        if(library.boats.some(b=>SL.boatKey(b.name)===SL.boatKey(name.value)))throw new Error('Er is al een boot met deze naam.');
         const b=SL.newBoat(name.value);library.boats.push(b);touch();await persist();await create(b.id);
-        if(queued.length)await importFiles(queued);
+        if(queued().length)await importFiles(queued());
       }finally{add.disabled=false;}
     }),true);
     name.onkeydown=e=>{if(e.key==='Enter')add.click();};
-    const folder=label=>btn(label,()=>FolderImport.pick(),!boats.length,{title:'Kies een map met logs en eventbestanden; elke vaardag wordt een sessie'});
-    const profiles=boats.length?h('details',{class:'card'},h('summary',{},'Boten beheren'),table(['Boot','Sessies',''],boats),bar(field('Nieuwe boot',name),add)):
-      card('Begin met je eigen data',h('div',{class:'start-choices'},
-        h('div',{class:'start-choice'},DeskUI.icon('home'),h('b',{},'Een heel seizoen'),help('Kies de map met je logs en eventbestanden. SailLens zoekt ze per dag bij elkaar.'),folder('Map kiezen')),
-        h('div',{class:'start-choice'},drop,bar(field('Boot',name),add))));
-    const own=library.boats.filter(b=>!b.example),latestBoat=session&&own.find(b=>b.id===session.boatId)||own.at(-1);
-    const newSession=!latestBoat?null:btn('Nieuwe sessie'+(own.length>1?' · '+latestBoat.name:''),safe(()=>create(latestBoat.id)),true,{id:'new-session'});
-    const heading=h('div',{class:'page-head'},h('h2',{},'Sessies'),rows.length>5?search:null,...(boats.length?[folder('Map laden')]:[]),newSession);
-    const sessions=h('section',{class:'card session-list'},grid,empty);
-    const backup=h('details',{class:'project-files'},h('summary',{},'Backup en voorbeeld'),
-      help('Een import voegt aparte kopieën van de boten en sessies toe.'),
-      bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(persist))));
-    const password=h('input',{id:'team-password',type:'password',autocomplete:'current-password',required:'','aria-label':'Teamwachtwoord'});
+    return add;
+  }
+  function siteCard() {
+    if(!shared.hosted())return null;
+    const password=h('input',{id:'team-password',type:'password',autocomplete:'current-password',required:'','aria-label':'Teamwachtwoord'}),site=shared.info();
+    // Typing the password is not a change to the sailing session.
+    for(const type of ['input','change'])password.addEventListener(type,e=>e.stopPropagation());
     const loginButton=h('button',{type:'submit',class:'primary'},'Inloggen');
-    const siteBody=withSite?[
+    const body=site.active?[
       help('Iedereen met het teamwachtwoord kan deze sessies openen, bewerken en van de lijst halen.'),
       bar(...library.boats.filter(b=>!b.example&&!shared.linked(b.id)&&library.sessions.some(s=>s.boatId===b.id&&s.duration&&!s.demo))
-        .map(b=>btn('Zet '+b.name+' op de site',safe(()=>shared.addBoat(b.id)),true)),onlineOnly.length>1?btn('Alle '+onlineOnly.length+' ophalen',safe(async()=>{
-        for(const [i,e] of onlineOnly.entries()){banner(`Sessie ${i+1} van ${onlineOnly.length} ophalen: ${e.name}`);await cloud.join(e.remote);}
-        show('home');banner(onlineOnly.length+' sessies opgehaald.');
-      }),false,{title:'Bewaart van elke sessie een kopie in deze browser, zodat het seizoen hier compleet is'}):null,btn('Nu bijwerken',safe(()=>shared.sync())),btn('Uitloggen',safe(()=>shared.logout()))),
+        .map(b=>btn('Zet '+b.name+' op de site',safe(()=>shared.addBoat(b.id)),true)),btn('Nu bijwerken',safe(()=>shared.sync())),btn('Uitloggen',safe(()=>shared.logout()))),
       site.online||site.removed.length?h('details',{},h('summary',{},'Lijst beheren'),
         help('Van de lijst halen verwijdert geen gegevens. Een sessie die al in een browser staat, blijft daar.'),
         table(['Sessie','Start log',''],[...shared.entries(),...site.removed].map(e=>[(e.boat?e.boat+' · ':'')+e.name,
@@ -651,41 +777,25 @@ const WF = (() => {
       const text=password.value;password.value='';password.blur();
       try{await shared.login(text);}finally{loginButton.disabled=false;}
     })},field('Teamwachtwoord',password),loginButton)];
-    // Typing the password is not a change to the sailing session.
-    for(const type of ['input','change'])password.addEventListener(type,e=>e.stopPropagation());
-    const siteCard=shared.hosted()?card('Online sessies',h('p',{id:'shared-status',role:'status'}),h('p',{id:'shared-failures',class:'range-error',hidden:''}),...siteBody):null;
-    const manager=h('div',{class:'session-library'},heading,rows.length?sessions:null,boats.length?null:profiles,siteCard,boats.length?profiles:null,backup);
-    if(A.D)backup.append(example);
-    const preview=h('section',{class:'session-preview','aria-label':'Sessievoorbeeld'});
-    c.append(manager,preview);sharedStatus();
-    // Preview the loaded log, or a deterministic training dataset without creating a session.
-    const demo=A.D?null:SL.demo();
-    const D=A.D||SL.analyse(demo.raw,{events:demo.events,polar:demo.polar,cfg:{...SL.DEF,evOff:2,dispOff:2},skipPhases:true});
-    const map=h('canvas',{'aria-label':'GPS-track met bootsnelheid'});
-    const head=h('header',{},h('div',{},h('small',{},!A.D||A.demo?'Voorbeeld':'Laatst geopend'),
-      h('h3',{},A.D?session.name:demo.events.meta.location+' · '+demo.events.meta.date)),A.D?btn('Verder',()=>STUDIO.openAnalysis('analysis'),true,{title:'Open het overzicht van deze sessie'}):example);
-    const metric=(label,v)=>h('div',{},h('small',{},label),h('strong',{},v));
-    const stats=SL.replayStats(D,SL.replayMask(D,A.D?session.reviews:{}),D.i0,D.i1);
-    const figures=h('div',{class:'preview-values'},metric('Duur',dur(D.i1-D.i0)),metric('Ø BSP · kn',f1(stats.values.BSP,2)),metric('Ø TWS · kn',f1(stats.values.TWS,1)),metric('Manoeuvres',D.mans.length));
-    const box=h('div',{class:'preview-canvas'},map);
-    preview.append(head,figures,box);
-    if(A.D){
-      const legs=SL.replayBlocks(D).filter(b=>b.race);
-      if(legs.length){
-        const links=h('nav',{class:'home-legs','aria-label':'Open een rak in Replay'},h('b',{},'Naar rak'));
-        for(const leg of legs)links.append(btn('R'+leg.race+'.'+leg.leg,()=>Workbench.openInterval(leg.lo,leg.hi,leg.race),false,
-          {'data-course':leg.mode,title:leg.mode+' · '+tstr(iT(leg.lo))+' – '+tstr(iT(leg.hi))}));
-        preview.append(links);
-      }
-    }
-    DeskUI.observe(box,()=>{
-      const w=box.clientWidth||520;
-      drawMap(map,{data:D,v:'BSP',w,h:box.clientHeight||290});
-    });
+    return card('Online sessies',h('p',{id:'shared-status',role:'status'}),h('p',{id:'shared-failures',class:'range-error',hidden:''}),...body);
+  }
+  function backupCard(withExample) {
+    const file=h('input',{type:'file',accept:'.json',hidden:'',onchange:e=>e.target.files[0]&&importFiles([e.target.files[0]])});
+    return card(withExample?'Backup en voorbeeld':'Backup',help('Een backup bevat alle boten. Een import voegt aparte kopieën van de boten en sessies toe.'),
+      bar(btn('Projectbackup',safe(exportProject)),btn('Project importeren',()=>file.click()),file,btn('Opslaan opnieuw proberen',safe(persist)),withExample?example():null));
+  }
+  function manage() {
+    const c=pane('manage'),name=h('input',{id:'new-boat-name',placeholder:'Bijvoorbeeld Cape 31','aria-label':'Nieuwe bootnaam'}),now=Boats.active(),loose=looseDays();
+    const boats=Boats.list().map(g=>[h('span',{class:g.key===now?.key?'b':''},g.name),library.sessions.filter(s=>g.ids.includes(s.boatId)).length,g.days,
+      g.key===now?.key?h('span',{class:'muted'},'Actief'):btn('Kiezen',safe(()=>switchBoat(g.key,'home')))]);
+    c.append(h('div',{class:'page-head'},h('h2',{},'Beheer')),
+      card('Boten',boats.length?table(['Boot','Sessies','Dagen in seizoen',''],boats):null,loose.length?h('div',{class:'home-todo'},loose):null,bar(field('Nieuwe boot',name),addBoat(name))),
+      ...[siteCard(),backupCard(true)].filter(Boolean));
+    sharedStatus();
   }
   let clockOpen = false, overviewObserver;
   function setup() {
-    const c = pane('setup'); if (!session) { c.append(card('Start een sessie', help('Kies eerst een boot.'), btn('Naar boten', () => show('home'), true))); return; }
+    const c = pane('setup'); if (!session) { c.append(card('Start een sessie', help('Open een sessie of begin een nieuwe.'), btn('Naar de sessies', () => show('sessions'), true))); return; }
     const file = h('input', { type: 'file', multiple: '', id: 'session-files', accept: '.csv,.xml,.txt,.log,.pol,.json,.xlsx', onchange: e => importFiles([...e.target.files]) });
     c.append(h('div', { class: 'wf-pagehead' }, h('div', {}, h('h1', {}, 'Gegevens van deze sessie'))),
       card('Sessiedetails', h('div', { class: 'form' }, field('Naam', h('input', { id: 'session-name', value: session.name, oninput: e => { session.name = e.target.value.trim() || 'Training'; $('#status').textContent=session.name+(A.demo?' · voorbeeld':''); touch(); } })), field('Kalibratie aan boord / context', h('input', { id: 'session-baseline', value: session.baseline, placeholder: 'Bijv. H5000, MHU +1,5° sinds 12 november', oninput: e => { session.baseline = e.target.value; touch(); } })),
@@ -1262,16 +1372,17 @@ const WF = (() => {
     c.append(card('Notities voor de debrief', text, btn('Notitie bewaren bij selectie', () => { if (!text.value.trim()) return; session.notes.push({ id: SL.uid(), text: text.value.trim(), range: SL.copy(session.selections.analysis), at: Date.now(), calibrationVersion: session.calibrationHistory.length, profileRevision: session.profile.revision }); touch(); show(A.tab); }), session.notes.map(n => h('article', { class: 'wf-note' }, h('b', {}, n.range ? tstr(n.range.start) + ' – ' + tstr(n.range.end) : 'Hele sessie'), h('p', {}, n.text), help('Profiel v' + n.profileRevision + ' · kalibratie v' + n.calibrationVersion)))));
   }
   function boatSettings() {
-    const c = pane('boat'), b = library.boats.find(x => x.id === WF.editBoatId) || boat(); if (!b) { c.append(card('Bootprofiel', btn('Boot toevoegen', () => show('home'), true))); return; }
+    const c = pane('boat'), b = Boats.profile(); if (!b) { c.append(card('Bootprofiel', Boats.name() ? [help(Boats.name() + ' heeft hier nog geen profiel voor polar, kanalen en formules.'), btn('Profiel maken', () => { ownProfile(); show('boat'); }, true)] : btn('Boot toevoegen', () => show('home'), true))); return; }
+    let oldName = b.name;
     WF.editBoatId = b.id;
     const changed = () => { b.revision++; b.updated = Date.now(); touch(); };
-    c.append(bar(field('Boot', sel('boat-picker', library.boats.map(x => x.name), b.name, name => { WF.editBoatId = library.boats.find(x => x.name === name).id; show('boat'); }))),
-      card('Vaste instellingen', h('div', { class: 'form' }, field('Bootnaam', h('input', { value: b.name, oninput: e => { if (e.target.value.trim()) { b.name = e.target.value.trim(); changed(); } } })), field('Instrumenten / uitgangskalibratie', h('input', { value: b.baseline, oninput: e => { b.baseline = e.target.value; changed(); } }))),
+    c.append(h('div', { class: 'page-head' }, h('h2', {}, 'Bootinstellingen · ' + b.name)),
+      card('Vaste instellingen', h('div', { class: 'form' }, field('Bootnaam', h('input', { value: b.name, oninput: e => { if (e.target.value.trim()) { b.name = e.target.value.trim(); changed(); } }, onchange: () => { Boats.rename(b, oldName); oldName = b.name; c.querySelector('.page-head h2').textContent = 'Bootinstellingen · ' + b.name; STUDIO.chrome(); } })), field('Instrumenten / uitgangskalibratie', h('input', { value: b.baseline, oninput: e => { b.baseline = e.target.value; changed(); } }))),
         help(`Profiel v${b.revision}. Nieuwe sessies nemen deze instellingen over. Bestaande sessies behouden hun eigen versie.`),
         session?.boatId === b.id ? bar(btn('Profiel toepassen op deze sessie', safe(() => { const old = session.profile, oldCfg = A.cfg; session.profile = SL.copy(b); A.cfg = { ...A.cfg, boat: b.name }; if (!recompute()) { session.profile = old; A.cfg = oldCfg; return; } touch(); show('boat'); banner('Bootprofiel overgenomen; variabelen opnieuw berekend.'); }), true), btn('Huidige detectie als bootstandaard', () => { b.cfg = { ...SL.copy(A.cfg), tStart: null, tEnd: null }; b.chart = SL.copy(A.chart); changed(); show('boat'); })) : null));
     c.append(card('Polar & targets',bar(btn(b.polar?'Bootpolar bekijken':'Polar toevoegen',()=>Workbench.polarDialog(b),true),
       h('span',{},b.polar?(b.polarName||'Bootpolar')+' · '+b.polar.rows.length+' windsnelheden':'Nog geen bootpolar'),
-        A.SP.some(p=>p.boat===b.name)?btn('Targets voorstellen',()=>{SeasonLab.state.filter.boat=b.name;SeasonLab.open('targets');}):null,
+        A.SP.length?btn('Targets voorstellen',()=>SeasonLab.open('targets')):null,
         b.polarHistory?.length?btn('Vorige polar terugzetten',safe(async()=>{const old=b.polarHistory.at(-1);b.polarHistory=b.polarHistory.slice(0,-1);b.polar={rows:SL.copy(old.rows),src:'file'};b.polarName=old.name;changed();await persist();show('boat');banner('Polar teruggezet: '+old.name);})):null),
       help('Standaard voor nieuwe sessies. Gebruik Polar in de bovenbalk om alleen de geopende sessie te wijzigen.')));
     const mappings = b.channels || (b.channels = []);
@@ -1296,11 +1407,11 @@ const WF = (() => {
   async function init() {
     const extra = [['boat', 'Bootinstellingen'], ['review', 'Beoordelen'], ['analysis', 'Analyse']];
     for (const [id, title] of extra) { TITLE[id] = title; $('#panes').append(h('div', { id: 't-' + id, class: 'tabpane', hidden: '' })); }
-    TITLE.home = 'Boten & sessies'; TITLE.setup = 'Gegevens'; TITLE.cal = 'Kalibratie'; ANY.add('boat'); DAYONLY.add('review'); DAYONLY.add('analysis');
+    TITLE.home = 'Home'; TITLE.setup = 'Gegevens'; TITLE.cal = 'Kalibratie'; ANY.add('boat'); DAYONLY.add('review'); DAYONLY.add('analysis');
     TITLE.season='Seizoen';
     $('.topbar').append(h('span', { id: 'wf-save', class: 'chip', role: 'status', 'aria-live': 'polite' }));
     cloud.mount($('.topbar'));
-    R.home = home; R.setup = setup; R.boat = boatSettings; R.review = review; R.cal = calibration; R.analysis = analyse;
+    R.home = home; R.sessions = sessionsPage; R.manage = manage; R.setup = setup; R.boat = boatSettings; R.review = review; R.cal = calibration; R.analysis = analyse;
     const oldReport = R.report; R.report = () => { oldReport(); if (!session) return; const c = $('#t-report .report') || $('#t-report'); c.prepend(h('section', { class: 'rsec' }, h('h2', {}, session.name + ' · debrief'), help('Boot: ' + session.profile.name + ' · profiel v' + session.profile.revision + ' · kalibratie v' + session.calibrationHistory.length), help(session.baseline || 'Geen instrumentcontext ingevuld.'), help('Samenvatting en track tonen de volledige sessie. Fasegrafieken en eigen variabelen volgen de actieve selectie en beoordelingen. ' + (session.selections.analysis ? dstr(session.selections.analysis.start) + ' – ' + dstr(session.selections.analysis.end) : 'Geen tijdselectie.')), session.notes.map(n => h('p', {}, (n.range ? tstr(n.range.start) + '–' + tstr(n.range.end) + ': ' : '') + n.text)))); if (session.profile.formulas.length) c.append(card('Eigen variabelen', table(['Naam', 'Formule', 'Eenheid', 'Versie', 'Fasegemiddelde'], session.profile.formulas.map(d => [d.name, d.expression, d.unit, d.version, f1((d.type === 'angle' ? SL.cmean : SL.mean)(filteredPhases(A.D.phases).map(p => p.v[d.name])), 3)])))); };
     STUDIO.init();SeasonLab.init();
     document.addEventListener('change', () => { if (session) touch(); });
@@ -1310,7 +1421,7 @@ const WF = (() => {
     catch (e) { saveMessage = 'Opslag niet beschikbaar'; banner(e.message + '. Gebruik projectexport om je werk te bewaren.', true); }
     loading = true;
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
-    show('home'); loading = false; status(); await cloud.init(); await shared.init();
+    seasonChanged(SL.nameDays(A.S.days, library.boats) > 0); show('home'); loading = false; status(); await cloud.init(); await shared.init();
   }
-  return { regattas, importDay, knownDays, forget, seasonTodo, seasonMissing, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { regattas, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, onlineBoat: name => { const b = library.boats.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase()); return !!b && shared.linked(b.id); }, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();

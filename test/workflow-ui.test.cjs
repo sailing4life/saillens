@@ -15,7 +15,7 @@ async function app(indexedDB=new IDBFactory()){
   w.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,dGVzdA==';
   w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({measureText:t=>({width:String(t).length*7})},{get:(x,k)=>x[k]||(()=>{}),set:(x,k,v)=>(x[k]=v,true)});
  }});
- const w=dom.window;const $=s=>w.document.querySelector(s);for(let n=0;n<200&&!$('#new-boat-name');n++)await pause(10);assert.ok($('#new-boat-name'),'workspace initialized');
+ const w=dom.window;const $=s=>w.document.querySelector(s);for(let n=0;n<200&&!$('#t-home')?.children.length;n++)await pause(10);assert.ok($('#t-home').children.length,'workspace initialized');
  const click=async name=>{const buttons=[...w.document.querySelectorAll('button')];const b=buttons.find(b=>b.textContent===name&&!b.closest('[hidden]'));assert.ok(b,'Button: '+name);b.click();await pause(30);if(name==='Bekijk voorbeeld')for(let n=0;n<200&&w.eval('A.tab')!=='replay';n++)await pause(10);};
  const fill=(s,value)=>{$(s).value=value;$(s).dispatchEvent(new w.Event('input',{bubbles:true}));$(s).dispatchEvent(new w.Event('change',{bubbles:true}));};
  return {dom,w,$,click,fill,errors,indexedDB,run:code=>w.eval(code),close:()=>w.close()};
@@ -41,7 +41,8 @@ test('complete demo workflow: review, draft/apply/revert, formulas, notes, reloa
     assert.equal(b.run('WF.session.id'),id);assert.equal(b.run('WF.session.notes[0].text'),'Controleer herstel na de tack');assert.ok(b.run('A.D.ch.SignedVMG.length')>100);
     b.run("show('boat')");b.fill('input[value="Voorbeeldboot"]','Voorbeeld hernoemd');await b.run('WF.persist()');
     b.fill('input[value="Voorbeeldboot"]','Tweede naam');await b.run('WF.persist()');assert.equal(b.run('WF.library.boats[0].name'),'Tweede naam');
-    b.run("show('home')");b.fill('#new-boat-name','J/109');await b.click('Boot toevoegen');assert.equal(b.run('WF.session.profile.name'),'J/109');assert.equal(b.run('WF.session.profile.formulas.length'),0);assert.equal(b.run('A.calib.bspK'),1);assert.equal(b.run('A.raw'),null);
+    assert.deepEqual([...b.run('WF.library.boats[0].aliases')],['Voorbeeldboot','Voorbeeld hernoemd']);
+    b.run("show('manage')");b.fill('#new-boat-name','J/109');await b.click('Boot toevoegen');assert.equal(b.run('WF.session.profile.name'),'J/109');assert.equal(b.run('WF.session.profile.formulas.length'),0);assert.equal(b.run('A.calib.bspK'),1);assert.equal(b.run('A.raw'),null);
     assert.equal(b.errors.length,0,b.errors.map(e=>e.message).join('\n'));
   }finally{b.close();}
  }finally{a.close();}
@@ -795,7 +796,7 @@ test('two reversed map clicks select the inclusive sample range and replay follo
   for(const i of [525,435]){const pt=loc(i);map.onpointerdown(pt);map.onpointerup(pt);}
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);
   assert.equal(a.$('#replay-track-select').getAttribute('aria-pressed'),'false');
-  await a.run('WF.persist()');a.run("show('home')");await a.click('Replay');
+  await a.run('WF.persist()');a.run("show('sessions')");await a.click('Replay');
   for(let n=0;n<100&&a.run('A.tab')!=='replay';n++)await pause(10);
   assert.equal(a.run('A.tab'),'replay');
   assert.deepEqual(Array.from(a.run('WF.rangeIndices()')),[435,526]);assert.deepEqual(a.errors,[]);
@@ -1044,7 +1045,7 @@ test('filtered race overview ignores unrelated replay zoom and opens the right l
 });
 test('replay keeps independent chart and polar controls and supports a session shortcut',async()=>{
  const a=await app();try{
-  await a.click('Bekijk voorbeeld');await a.click('Sessies');
+  await a.click('Bekijk voorbeeld');await a.click('Home');
   a.$('.home-legs button').click();
   assert.equal(a.run('WF.rangeIndices()[0]'),300);
   const selected=a.run('JSON.stringify(WF.session.selections)');
@@ -1078,7 +1079,7 @@ test('polar preview, validation, session override and future boat default are in
   const after=a.run('A.D.ch.Target_BSP[400]');
   assert.notEqual(after,original);assert.equal(a.run('A.files.polar'),'custom.pol');
   assert.equal(a.run('WF.library.boats[0].polar'),null);
-  await a.click('Boten');await a.click('Polar toevoegen');
+  await a.click('Bootinstellingen');await a.click('Polar toevoegen');
   await load('6 40 5 100 6 150 5\n18 40 7 100 8 150 7','default.pol');
   await a.click('Opslaan voor nieuwe sessies');
   assert.equal(a.run('A.D.ch.Target_BSP[400]'),after);

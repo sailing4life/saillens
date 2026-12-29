@@ -231,7 +231,8 @@ function seasonFromTackCsv(text) {
     days.get(id).push({ t, type: yes(g('IsTack')) ? 'Tack' : 'Gybe', to: yes(g('IsPortToStbd')) ? 'Stbd' : 'Port', tws: num('TWS'), loss: valid ? num('DistanceLost_m') : null, lossGps: valid ? num('DistanceLostGPS_m') : null, rate: num('Rotation_Max') == null ? null : Math.abs(num('Rotation_Max')), angle: num('TJAngle'), bspIn: num('BSP_bfr'), bspMin: null, bspOut: num('BSP_aft'), sail }); }
   return days;
 }
-function seasonMergeMans(S, days) { let n = 0, miss = 0; for (const [id, mans] of days) { const d = S.days.find(x => x.id === id) || S.days.find(x => x.date === id.split('|')[1]); if (!d) { miss += mans.length; continue; } d.mans = mans.sort((a, b) => a.t - b.t); n += mans.length; } return { n, miss }; }
+/* own: the days that may be matched on date alone. */
+function seasonMergeMans(S, days, own = S.days) { let n = 0, miss = 0; for (const [id, mans] of days) { const d = S.days.find(x => x.id === id) || own.find(x => x.date === id.split('|')[1]); if (!d) { miss += mans.length; continue; } d.mans = mans.sort((a, b) => a.t - b.t); n += mans.length; } return { n, miss }; }
 function validateDay(d) {
   if (!d || typeof d.id !== 'string' || !d.id || typeof d.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date) || !Array.isArray(d.keys) || d.keys.some(k => typeof k !== 'string') || new Set(d.keys).size !== d.keys.length || !Array.isArray(d.phases)) throw new Error('Invalid session in season file.');
   for (const p of d.phases) if (!p || !fin(p.t) || !fin(p.d) || p.d <= 0 || !Number.isInteger(p.m) || p.m < -1 || p.m > 3 || !Array.isArray(p.v) || p.v.length !== d.keys.length || p.v.some(v => v != null && !fin(v))) throw new Error('Invalid phase in session ' + d.id + '.');
@@ -239,7 +240,7 @@ function validateDay(d) {
 function seasonMerge(S, days) {
   // Validate and resolve the entire import before changing the existing season.
   const next = S.days.slice(); let add = 0, same = 0;
-  const content = d => JSON.stringify(d, (k, v) => k === 'added' || k === 'starts' ? undefined : v);
+  const content = d => JSON.stringify(d, (k, v) => k === 'added' || k === 'starts' || k === 'boat' ? undefined : v);
   const span = d => [fin(d.start) ? d.start : Math.min(...d.phases.map(p => p.t)), fin(d.end) ? d.end : Math.max(...d.phases.map(p => p.t + p.d * 1000))];
   for (const d of days) { validateDay(d); const old = next.find(x => x.id === d.id);
     if (old) { if (content(old) !== content(d)) throw new Error('Session ' + d.id + ' already exists with different data. Export a backup, then remove that session explicitly before replacing it. Nothing was imported.'); same++; }

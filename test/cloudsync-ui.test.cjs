@@ -199,7 +199,7 @@ test('the team login shows every session of the boat on another computer and kee
   a.fill('#new-boat-name', 'Testboot'); await a.click('Boot toevoegen');
   await until(() => a.run('Boolean(WF.session)'), 'session'); await add(a, 11, 6);
   await a.run('WF.create(WF.library.boats[0].id)'); await add(a, 12, 7);
-  a.run("show('home')");
+  a.run("show('manage')");
   await login(a, 'verkeerd wachtwoord');
   await until(() => /klopt niet/.test(a.$('#banner').textContent), 'refused password');
   assert.equal(a.button('Zet Testboot op de site'), undefined);
@@ -212,7 +212,9 @@ test('the team login shows every session of the boat on another computer and kee
   await until(() => b.$('#team-password'), 'login on the second computer');
   assert.ok(!/Dag 1/.test(b.$('#t-home').textContent), 'nothing is listed before logging in');
   await login(b, 'samen zeilen 2026');
-  await until(() => listed(b).length === 2 && listed(b).every(r => /Testboot.*Op de site/.test(r)), 'the shared list');
+  await until(() => listed(b).length === 2 && listed(b).every(r => /^Dag/.test(r)), 'the shared list');
+  assert.equal(b.$('#boat-select').selectedOptions[0].textContent, 'Testboot · alleen online');
+  b.run("show('sessions')"); assert.ok(listed(b).every(r => /Op de site/.test(r)));
   const row = [...b.w.document.querySelectorAll('tbody tr')].find(r => /Dag 11/.test(r.textContent));
   [...row.querySelectorAll('button')].find(x => x.textContent === 'Ophalen en openen').click();
   await until(() => b.run("WF.session?.name==='Dag 11'"), 'downloaded session');
@@ -221,18 +223,18 @@ test('the team login shows every session of the boat on another computer and kee
   // A new session of the same boat goes online by itself, from either computer.
   await b.run('WF.create(WF.library.boats[0].id)'); await add(b, 13, 8);
   await a.run("WF.session.name='Dag 12 finale'; WF.touch(); WF.persist()");
-  await until(async () => { a.w.dispatchEvent(new a.w.Event('focus')); await pause(700); a.run("show('home')"); return listed(a).some(r => /Dag 13/.test(r)); }, 'new session on the first computer');
-  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('home')"); return listed(b).some(r => /Dag 12 finale/.test(r)); }, 'renamed session on the second computer');
+  await until(async () => { a.w.dispatchEvent(new a.w.Event('focus')); await pause(700); a.run("show('sessions')"); return listed(a).some(r => /Dag 13/.test(r)); }, 'new session on the first computer');
+  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('sessions')"); return listed(b).some(r => /Dag 12 finale/.test(r)); }, 'renamed session on the second computer');
   assert.equal(listed(a).length, 3);
 
-  a.run("show('home')"); const gone = [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent));
+  a.run("show('manage')"); const gone = [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent));
   gone.querySelector('button').click();
-  await until(() => /^2 sessies/.test(a.$('#shared-status')?.textContent) && !listed(a).some(r => /Dag 13/.test(r)), 'removed from the list');
-  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('home')"); return listed(b).some(r => /Dag 13.*Alleen hier/.test(r)); }, 'removal respected where the session lives');
+  await until(() => /^2 sessies/.test(a.$('#shared-status')?.textContent) && (a.run("show('sessions')"), !listed(a).some(r => /Dag 13/.test(r))), 'removed from the list');
+  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('sessions')"); return listed(b).some(r => /Dag 13.*Alleen hier/.test(r)); }, 'removal respected where the session lives');
 
-  await b.click('Uitloggen');
-  await until(() => b.$('#team-password'), 'logged out');
-  assert.ok(!/Dag 12/.test(b.$('#t-home').textContent), 'the list is hidden again');
-  assert.match(b.$('#t-home').textContent, /Dag 11/, 'local sessions stay');
+  b.run("show('manage')"); await b.click('Uitloggen');
+  await until(() => b.$('#team-password'), 'logged out'); b.run("show('sessions')");
+  assert.ok(!/Dag 12/.test(b.$('#t-sessions').textContent), 'the list is hidden again');
+  assert.match(b.$('#t-sessions').textContent, /Dag 11/, 'local sessions stay');
   assert.deepEqual(a.env.errors, []); assert.deepEqual(b.env.errors, []);
 });
