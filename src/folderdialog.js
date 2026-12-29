@@ -50,7 +50,7 @@ const FolderImport = (() => {
         if (error) { failed++; r.note.textContent = 'Niet geladen: ' + error; } else { ok++; r.done = true; r.box.checked = false; r.box.disabled = true; r.note.textContent = 'Geladen'; }
       }
       running = false; boatName.disabled = false; close.textContent = 'Sluiten'; count();
-      status.textContent = `${ok} ${ok === 1 ? 'dag' : 'dagen'} geladen` + (failed ? `, ${failed} niet gelukt` : '') + '.' + (WF.onlineBoat(boatName.value) ? ' Ze worden nu op de site gezet; houd dit venster open.' : '');
+      status.textContent = `${ok} ${ok === 1 ? 'dag' : 'dagen'} geladen` + (failed ? `, ${failed} niet gelukt` : '') + '.' + (WF.synced() ? ' Ze worden nu op de site gezet; houd dit venster open.' : '');
     };
   }
   return {pick, review};

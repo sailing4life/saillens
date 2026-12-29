@@ -183,58 +183,142 @@ test('an existing log syncs between two independent browsers and both offline ed
   assert.deepEqual(a.env.errors.concat(b.env.errors, reopened.env.errors), []);
 });
 
-test('the team login shows every session of the boat on another computer and keeps both sides up to date', async t => {
-  const origin = await server(t, 'samen zeilen 2026');
-  const log = (day, bsp) => ['Time,BSP,TWA,TWS', ...Array.from({length: 30}, (_, i) =>
-    [new Date(Date.UTC(2026, 4, day, 10, 0, i)).toISOString(), bsp, -44, 12].join(','))].join('\n');
-  const add = async (b, day, bsp) => {
-    b.w.testLog = {name: day + '.csv', text: async () => log(day, bsp)};
-    await b.run('WF.importFiles([testLog])'); await b.run(`WF.session.name='Dag ${day}'; WF.touch(); WF.persist()`);
-  };
-  const login = async (b, text) => { await until(() => b.$('#team-password'), 'login'); b.fill('#team-password', text); await b.click('Inloggen'); };
-  const listed = b => [...b.w.document.querySelectorAll('.session-list tbody tr:not(.month)')].map(r => r.textContent);
+const team = 'samen zeilen 2026';
+const log = (day, bsp, seconds = 30) => ['Time,BSP,TWA,TWS', ...Array.from({length: seconds}, (_, i) =>
+  [new Date(Date.UTC(2026, 4, day, 10, 0, i)).toISOString(), bsp, -44, 12].join(','))].join('\n');
+async function add(b, day, bsp) {
+  b.w.testLog = {name: day + '.csv', text: async () => log(day, bsp)};
+  await b.run('WF.importFiles([testLog])'); await b.run(`WF.session.name='Dag ${day}'; WF.touch(); WF.persist()`);
+}
+async function login(b, text = team) {
+  await until(() => b.run("Boolean(R.manage && $('.tabpane:not([hidden])')?.textContent)"), 'start'); b.run("show('manage')"); await until(() => b.$('#team-password'), 'login'); b.fill('#team-password', text); await b.click('Inloggen');
+}
+const listed = b => { b.run("show('sessions')"); return [...b.w.document.querySelectorAll('.session-list tbody tr:not(.month)')].map(r => r.textContent); };
+// Returning to the window looks for news, as it does for a person who switches computers.
+const visit = (b, check, what) => until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(650); return check(); }, what);
+const saved = b => until(() => { b.run("show('manage')"); return /Alles is bijgewerkt/.test(b.$('#shared-status')?.textContent); }, 'everything online');
+async function newBoat(b, name) {
+  await until(() => b.$('#new-boat-name'), 'boat list'); b.fill('#new-boat-name', name); await b.click('Boot toevoegen');
+  await until(() => b.run('Boolean(WF.session)'), 'session');
+}
+const day = (date, session, bsp = 6) => { const t = Date.parse(date + 'T10:00:00Z'); return {id: 'Testboot|' + date + '|' + session, boat: 'Testboot', date, start: t, end: t + 36e5, session,
+  keys: ['BSP', 'TWS', 'VMG%'], phases: [{t, d: 60, m: 0, k: 1, s: 'Main', r: 0, l: 0, x: 0, v: [bsp, 12, 98]}], mans: [], added: t}; };
+const report = {id: 'rapport-1', title: 'Voorjaarscup', boat: 'Testboot', from: '2026-05-01', to: '2026-05-02', place: '', races: 2, days: [], firsts: {}, opts: {}, items: [], trash: [], stamp: '', updated: 5};
 
-  const a = await browser(t, origin);
-  await until(() => a.$('#new-boat-name'), 'boat list');
-  a.fill('#new-boat-name', 'Testboot'); await a.click('Boot toevoegen');
-  await until(() => a.run('Boolean(WF.session)'), 'session'); await add(a, 11, 6);
+test('after the team login every computer has the same sessions by itself', async t => {
+  const origin = await server(t, team), a = await browser(t, origin);
+  await newBoat(a, 'Testboot'); await add(a, 11, 6);
   await a.run('WF.create(WF.library.boats[0].id)'); await add(a, 12, 7);
-  a.run("show('manage')");
+  a.run("show('home')"); assert.ok(a.button('Inloggen om te synchroniseren'), 'the home page says that this is only stored here');
   await login(a, 'verkeerd wachtwoord');
   await until(() => /klopt niet/.test(a.$('#banner').textContent), 'refused password');
-  assert.equal(a.button('Zet Testboot op de site'), undefined);
-  await login(a, 'samen zeilen 2026');
-  assert.ok(!a.env.requests.some(r => /blobs/.test(r.url.pathname)), 'nothing is uploaded before a boat is chosen');
-  await a.click('Zet Testboot op de site');
-  await until(() => /^2 sessies op de site/.test(a.$('#shared-status')?.textContent), 'both sessions online');
+  assert.ok(!a.env.requests.some(r => /blobs/.test(r.url.pathname)), 'nothing leaves this browser before the login');
+  await login(a); await until(() => /^2 sessies op de site/.test(a.$('#shared-status')?.textContent), 'both sessions online');
+  await saved(a);
 
   const b = await browser(t, origin);
-  await until(() => b.$('#team-password'), 'login on the second computer');
   assert.ok(!/Dag 1/.test(b.$('#t-home').textContent), 'nothing is listed before logging in');
-  await login(b, 'samen zeilen 2026');
-  await until(() => listed(b).length === 2 && listed(b).every(r => /^Dag/.test(r)), 'the shared list');
-  assert.equal(b.$('#boat-select').selectedOptions[0].textContent, 'Testboot · alleen online');
-  b.run("show('sessions')"); assert.ok(listed(b).every(r => /Op de site/.test(r)));
-  const row = [...b.w.document.querySelectorAll('tbody tr')].find(r => /Dag 11/.test(r.textContent));
-  [...row.querySelectorAll('button')].find(x => x.textContent === 'Ophalen en openen').click();
-  await until(() => b.run("WF.session?.name==='Dag 11'"), 'downloaded session');
-  assert.equal(b.run('A.raw.ch.BSP[5]'), 6);
+  await login(b);
+  await until(() => listed(b).length === 2 && listed(b).every(r => /Gesynchroniseerd/.test(r)), 'both sessions on the second computer');
+  assert.equal(b.run('WF.session'), null, 'nothing is opened by itself');
+  // The copy works without a connection.
+  await saved(b); b.env.offline = true;
+  const id = b.run("WF.library.sessions.find(s=>s.name==='Dag 11').id"); await b.run(`WF.open('${id}')`);
+  assert.equal(b.run('A.raw.ch.BSP[5]'), 6); b.env.offline = false;
 
-  // A new session of the same boat goes online by itself, from either computer.
   await b.run('WF.create(WF.library.boats[0].id)'); await add(b, 13, 8);
   await a.run("WF.session.name='Dag 12 finale'; WF.touch(); WF.persist()");
-  await until(async () => { a.w.dispatchEvent(new a.w.Event('focus')); await pause(700); a.run("show('sessions')"); return listed(a).some(r => /Dag 13/.test(r)); }, 'new session on the first computer');
-  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('sessions')"); return listed(b).some(r => /Dag 12 finale/.test(r)); }, 'renamed session on the second computer');
-  assert.equal(listed(a).length, 3);
+  await visit(a, () => listed(a).some(r => /Dag 13.*Gesynchroniseerd/.test(r)), 'new session on the first computer');
+  await visit(b, () => listed(b).some(r => /Dag 12 finale/.test(r)) && b.run("WF.library.sessions.some(s=>s.name==='Dag 12 finale')"), 'renamed session on the second computer');
 
-  a.run("show('manage')"); const gone = [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent));
-  gone.querySelector('button').click();
-  await until(() => /^2 sessies/.test(a.$('#shared-status')?.textContent) && (a.run("show('sessions')"), !listed(a).some(r => /Dag 13/.test(r))), 'removed from the list');
-  await until(async () => { b.w.dispatchEvent(new b.w.Event('focus')); await pause(700); b.run("show('sessions')"); return listed(b).some(r => /Dag 13.*Alleen hier/.test(r)); }, 'removal respected where the session lives');
+  // Taken off the list: every computer keeps what it has.
+  a.run("show('manage')"); [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 11/.test(r.textContent)).querySelector('button').click();
+  await visit(b, () => listed(b).some(r => /Dag 11.*Alleen hier/.test(r)), 'removal from the list');
+  // Deleted: gone everywhere, and it does not come back.
+  await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 13').id)"); await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)");
+  await b.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)");
+  a.run("WF.confirmForget(WF.library.sessions.find(s=>s.name==='Dag 13'))");
+  assert.match(a.$('dialog').textContent, /van al je computers/); await a.click('Sessie verwijderen');
+  await visit(b, () => !listed(b).some(r => /Dag 13/.test(r)), 'deleted on the second computer');
+  await saved(a); await saved(b); assert.ok(!listed(a).some(r => /Dag 13/.test(r)));
+  a.run("show('manage')"); [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent)).querySelector('button').click();
+  await until(() => listed(a).some(r => /Dag 13.*Gesynchroniseerd/.test(r)), 'put back');
+
+  // Deleted elsewhere while this computer has work that never got through: that work stays.
+  await visit(b, () => b.run("WF.library.sessions.some(s=>s.name==='Dag 13')"), 'put back on the second computer');
+  await b.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 13').id)"); b.env.offline = true;
+  await b.run("WF.session.name='Dag 13 van B'; WF.touch(); WF.persist()");
+  await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 13').id)"); await a.run("WF.session.name='Dag 13 van A'; WF.touch(); WF.persist()"); await saved(a);
+  b.env.offline = false; await b.onlineDialog(); await b.click('Nu synchroniseren');
+  await until(() => b.button('Online versie ophalen en lokale kopie bewaren'), 'conflict'); await b.click('Sluiten');
+  await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)"); await b.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)");
+  a.run("WF.confirmForget(WF.library.sessions.find(s=>s.name==='Dag 13 van A'))"); await a.click('Sessie verwijderen');
+  await visit(b, () => listed(b).some(r => /Dag 13 van B.*Alleen hier/.test(r)), 'the deletion arriving'); await pause(1500);
+  assert.ok(listed(b).some(r => /Dag 13 van B/.test(r)), 'unsent work is not deleted');
 
   b.run("show('manage')"); await b.click('Uitloggen');
-  await until(() => b.$('#team-password'), 'logged out'); b.run("show('sessions')");
-  assert.ok(!/Dag 12/.test(b.$('#t-sessions').textContent), 'the list is hidden again');
-  assert.match(b.$('#t-sessions').textContent, /Dag 11/, 'local sessions stay');
+  await until(() => b.$('#team-password'), 'logged out');
+  assert.ok(listed(b).some(r => /Dag 11/.test(r)), 'local sessions stay');
   assert.deepEqual(a.env.errors, []); assert.deepEqual(b.env.errors, []);
+});
+
+test('boats, polars, season days and regatta reports are the same on every computer', async t => {
+  const origin = await server(t, team), a = await browser(t, origin);
+  await newBoat(a, 'Testboot');
+  a.w.days = [day('2026-05-01', 's1'), day('2026-05-02', 's2')]; a.w.report = report;
+  await a.run("SL.seasonMerge(A.S,days); seasonChanged(); WF.library.boats[0].polar={rows:[{tws:10,pts:[[45,6]]}],src:'file'}; WF.library.boats[0].polarName='orc.pol'; WF.touch(); WF.regattas.save(report)");
+  await login(a); await saved(a);
+  const b = await browser(t, origin); await login(b);
+  await until(() => b.run("A.S.days.length===2 && WF.library.boats[0]?.polarName==='orc.pol' && WF.regattas.list().length===1"), 'everything on the second computer');
+  assert.equal(b.run('Boats.name()'), 'Testboot'); assert.equal(b.run('A.SP.length'), 2);
+  assert.equal((await b.run("WF.regattas.read('rapport-1')")).title, 'Voorjaarscup');
+  await saved(b);
+
+  // The same things looked at again are not a change.
+  const writes = env => env.requests.filter(r => r.method === 'PUT').length, before = writes(b.env);
+  b.run("A.S.days[0].added=Date.now(); seasonChanged(); show('season')"); await saved(b); assert.equal(writes(b.env), before);
+
+  // Edits of one boat on two computers at once are both kept.
+  b.env.offline = true;
+  b.run("Object.assign(WF.library.boats[0],{baseline:'H5000 van B',updated:Date.now()}); WF.touch()"); await b.run('WF.persist()');
+  a.run("Object.assign(WF.library.boats[0],{polarName:'nieuw.pol',updated:Date.now()}); WF.touch()"); await a.run('WF.persist()'); await saved(a);
+  b.env.offline = false;
+  await visit(b, () => b.run("WF.library.boats[0].polarName==='nieuw.pol' && WF.library.boats[0].baseline==='H5000 van B'"), 'both edits on the second computer');
+  await saved(b); await visit(a, () => a.run("WF.library.boats[0].baseline==='H5000 van B' && WF.library.boats[0].polarName==='nieuw.pol'"), 'both edits on the first computer');
+
+  // One report edited twice: the online text wins, the other stays as a copy.
+  b.env.offline = true;
+  await b.run("WF.regattas.read('rapport-1').then(d=>WF.regattas.save({...d,title:'Versie B'}))");
+  await a.run("WF.regattas.read('rapport-1').then(d=>WF.regattas.save({...d,title:'Versie A'}))"); await saved(a); b.env.offline = false;
+  await visit(b, () => b.run("WF.regattas.list().map(r=>r.title).sort().join()") === 'Versie A,Versie B (lokale kopie)', 'both reports');
+  await saved(b); await visit(a, () => a.run('WF.regattas.list().length') === 2, 'the copy on the first computer');
+
+  // Removing goes everywhere; days that were only out of sight do not come back or disappear.
+  b.run("show('season'); const d=A.S.days[0]; A.S.days=A.S.days.filter(x=>x!==d); WF.dropDays([d]); seasonChanged()"); await b.run("WF.regattas.remove('rapport-1')"); await saved(b);
+  await visit(a, () => a.run("A.S.days.map(d=>d.session).join()") === 's2' && a.run('WF.regattas.list().length') === 1, 'removals on the first computer');
+  a.run('A.S.days=[]; WF.touch(); WF.noticed()');
+  await visit(a, () => a.run('A.S.days.length') === 1, 'a day lost here without being removed returns');
+  await saved(a); assert.equal(b.run('A.S.days.length'), 1);
+
+  assert.equal(a.run("WF.dayRemoved('s1')"), true);
+  // A new browser gets everything from the site.
+  const c = await browser(t, origin); await login(c);
+  await until(() => c.run("A.S.days.length===1 && WF.library.boats[0]?.baseline==='H5000 van B' && WF.regattas.list().length===1"), 'a third computer');
+  assert.equal(c.run("WF.dayRemoved('s1')"), true, 'opening the session there does not bring the removed day back');
+  for (const x of [a, b, c]) assert.deepEqual(x.env.errors, []);
+});
+
+test('two computers that already had the same day keep one of it, and unreadable data stops nothing else', async t => {
+  const origin = await server(t, team), a = await browser(t, origin), b = await browser(t, origin);
+  for (const [x, session, bsp] of [[a, 'a1', 6], [b, 'b1', 7]]) {
+    await newBoat(x, 'Testboot'); x.w.days = [day('2026-05-01', session, bsp), day(session === 'a1' ? '2026-05-03' : '2026-05-04', session + 'x')];
+    x.run('SL.seasonMerge(A.S,days); seasonChanged()');
+  }
+  await login(a); await saved(a); await login(b); await saved(b);
+  assert.equal(b.run('A.S.days.map(d=>d.session).join()'), 'a1,a1x,b1x');
+  await visit(a, () => a.run('A.S.days.map(d=>d.session).join()') === 'a1,a1x,b1x', 'the same season');
+  assert.equal(a.run('Boats.list().length'), 1, 'boats of the same name are one boat');
+  b.w.days = [{...day('2026-05-09', 'bad'), date: 'nonsense'}]; b.run('A.S.days.push(days[0]); WF.noticed()');
+  b.run("A.S.days.push({...A.S.days[0],id:'q',session:'good',date:'2026-05-08',start:1,end:2}); WF.noticed()"); await pause(3500);
+  await visit(a, () => a.run("A.S.days.some(d=>d.session==='good')"), 'the good day'); assert.ok(a.run("!A.S.days.some(d=>d.session==='bad')")); await saved(a);
 });

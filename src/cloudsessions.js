@@ -14,7 +14,7 @@
     url.search = ''; url.hash = 'session=' + remote.id + '.' + remote.token;
     return url.href;
   }
-  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, openLocal, localTime, notify, uploaded}) {
+  function createCloudSessions({db, currentId, editStamp, isDirty, flushLocal, readPayload, applyRemote, storeRemote, openLocal, localTime, notify, uploaded}) {
     const records = new Map(), reading = new Map(), jobs = new Map(), timers = new Map();
     const lastEdit = new Map(), messages = new Map(), conflicts = new Set(), active = new Set(), retryDelays = new Map();
     let previousId, initialized = false, dialog, joinField, retryInvite, openingLink = false;
@@ -160,6 +160,22 @@
       if (!await binding(id)) records.set(id, await db.getOrSet(keyFor(id), {remote:SL.newCloudRemote(), revision:0, syncedEdit:0}));
       await runSync(id);
       return records.get(id);
+    }
+    /* Keep a copy of an online session here without opening it. Never touches the open session or unsent changes. */
+    function fetchQuietly(id, remote) {
+      return enqueue(id, async () => {
+        const old = await binding(id), time = localTime(id);
+        const free = () => currentId() !== id && localTime(id) === time && (time === undefined ||
+          (sameRemote(records.get(id),remote) && !conflicts.has(id) && !needsUpload(id,records.get(id))));
+        if (!free()) return false;
+        const result = await SL.cloudPull(remote);
+        if (result.payload?.session?.id !== id) throw new Error('De online sessie is niet leesbaar.');
+        if (time !== undefined && result.revision <= old.revision) return false;
+        const record = {remote, revision:result.revision, syncedEdit:result.payload.session.updated};
+        if (!await storeRemote(result.payload, {id, free, metaEntry:[keyFor(id),record]})) return false;
+        records.set(id,record); lastEdit.delete(id); messages.delete(id);
+        return true;
+      });
     }
     async function publish() {
       const id = currentId();
@@ -345,7 +361,9 @@
       if (!await handleLink()) sessionChanged();
       else { previousId=currentId(); render(); }
     }
-    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, record:binding,
+    return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, fetchQuietly, record:binding,
+      // Nothing here that the site does not have: no unsent edit and no unresolved conflict.
+      clean:(id,record) => !!record?.revision && !conflicts.has(id) && !needsUpload(id,record),
       waiting:(id,record) => !conflicts.has(id) && needsUpload(id,record)};
   }
   SL.createCloudSessions = createCloudSessions;

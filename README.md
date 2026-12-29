@@ -60,7 +60,7 @@ Open **Bekijk voorbeeld** to work through the synthetic training log. The previe
 
 **Seizoen → Targets** proposes upwind and downwind targets from what the boat sailed, starting from any polar (an ORC polar will do). Phases are expressed relative to the polar at their own wind speed and joined into runs of about two minutes. Per day and tack the best third counts; both tacks weigh the same, and every day with enough runs counts once. With few days the proposal stays closer to the polar. Tick or edit rows, then save them as the boat polar (the previous one can be restored under **Bootinstellingen**) or export them for Expedition. The advice shows what was achieved, not the optimum of the boat, and inherits any speed or wind calibration error.
 
-**Seizoen → Regattarapport** makes one report over all days of an event. It proposes events from race days of one boat that lie close together; you choose the days, race numbers, one polar for every day, and an earlier event to compare with in the same wind. The report has conclusions with a list for the next regatta, the days and races, upwind and downwind per day, per 2 kn of wind, per tack and per sail, trim while on target, starts, manoeuvres and the instrument corrections each day asks for. Texts, tables and graphs work as in the day report, and so do Word, PDF and HTML. The drafts only name a difference that is larger than the scatter between phases explains. Reports are kept in this browser and in the project backup, not online.
+**Seizoen → Regattarapport** makes one report over all days of an event. It proposes events from race days of one boat that lie close together; you choose the days, race numbers, one polar for every day, and an earlier event to compare with in the same wind. The report has conclusions with a list for the next regatta, the days and races, upwind and downwind per day, per 2 kn of wind, per tack and per sail, trim while on target, starts, manoeuvres and the instrument corrections each day asks for. Texts, tables and graphs work as in the day report, and so do Word, PDF and HTML. The drafts only name a difference that is larger than the scatter between phases explains. Reports are kept in this browser, in the project backup and, when you are logged in, on the site.
 
 Each boat owns channel mapping, units/sign conversion, phase defaults, polars, sails, calibration history and custom formulas. Every session snapshots a profile version. Updating a boat does not silently change its old sessions. New logs start with zero additional calibration, avoiding double correction after an instrument setting was already changed onboard.
 
@@ -76,11 +76,19 @@ Open the session on the first computer and choose **Online sessie → Sessie onl
 
 SailLens saves locally first and uploads changed data in the background. The online status shows when you can switch devices. If both computers edit the same revision, **Online versie ophalen en lokale kopie bewaren** opens the newer online revision and keeps that computer's work as a separate local session.
 
-### All sessions of a boat, on every computer
+### Everything on every computer
 
-Set the environment variable `SAILLENS_PASSWORD` (at least 10 characters) on the server. Under **Beheer → Online sessies**, log in with that password and choose **Zet … op de site** once. Sessions of that boat are then uploaded in the background, including new ones, and everyone who logs in sees the same list. Other computers download a session when it is opened.
+Set the environment variable `SAILLENS_PASSWORD` (at least 10 characters) on the server. Log in with that password under **Beheer → Online sessies**, once per browser. From then on everything travels by itself in both directions: sessions with a log, boats with their polars, sails, formulas and calibration history, season days, and regatta reports. Everyone who logs in works with the same data. Without a login everything stays in this browser.
 
-The server exchanges the password for the key of the shared list and limits wrong attempts. Changing the password gives the list a new key, so every browser has to log in again. It does not revoke the private links of sessions somebody already opened. Taking a session off the list hides it but does not delete its data.
+Every computer keeps a full copy, so work goes on without a connection and is sent later. When the browser has less than about 400 MB left, older sessions stay on the site and are downloaded when opened.
+
+Deleting a session, season day or report deletes it on every computer. A deleted session can be put back under **Lijst beheren**. **Van de lijst halen** only takes a session off the shared list; computers that have it keep it.
+
+When two computers change the same thing before either has synchronized: boat settings are merged per setting and the later edit counts where both changed the same one; a regatta report keeps the online version and saves the other as a copy; the latest calculation of a season day counts; for a session you choose, as described above.
+
+These stay on one computer: the example session, sessions without a log, the cursor, open tab and active boat, the theme, the loose sail chart, and a season file linked on disk.
+
+The server exchanges the password for the key of the shared list and limits wrong attempts. Changing the password gives the list a new key, so every browser has to log in again. It does not revoke the private links of sessions somebody already opened.
 
 ## Custom variables
 

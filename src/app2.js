@@ -162,6 +162,7 @@ const persistSeason = SL.serialWriter(async job => {
   let browserOK = false, fileOK = false, failure = '';
   try { browserOK = await idb.set('season', job.snapshot); } catch (error) { failure = 'Opslaan in de browser mislukte: ' + error.message; }
   if (job.handle) { try { fileOK = await writeLinked(job.handle, job.text); } catch (error) { failure += (failure ? ' ' : '') + 'Opslaan in het bestand mislukte: ' + error.message; } }
+  A.sBrowser = browserOK;
   if (job.rev !== A.sRev) return;
   A.sDirty = job.handle ? !fileOK : !browserOK;
   A.sSaved = [browserOK ? 'Opgeslagen in deze browser.' : '', fileOK ? 'Opgeslagen in ' + job.handle.name + '.' : '', failure, !job.handle && browserOK ? 'Sla het seizoen ook op als bestand voor een back-up.' : ''].filter(Boolean).join(' ');
@@ -170,7 +171,7 @@ const persistSeason = SL.serialWriter(async job => {
 });
 function saveSeasonSnapshot() {
   const text = JSON.stringify(A.S), rev = A.sRev = (A.sRev || 0) + 1;
-  A.sDirty = true; A.sSaved = 'Opslaan…';
+  A.sDirty = true; A.sSaved = 'Opslaan…'; WF.noticed();
   return persistSeason({ rev, text, snapshot: JSON.parse(text), handle: A.fh });
 }
 function seasonChanged(save) {
@@ -217,11 +218,11 @@ function addDay() {
 /* several days at once: logs, with the event file that belongs to each (matched on date) */
 /* The season follows the sessions: every new version of a day replaces the previous one. A day the user took out stays out. */
 function seasonSync() {
-  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id)) return false;
+  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id) || WF.dayRemoved(s.id)) return false;
   try {
     const rec = dayOfSession(); if (!rec) return false;
     const next = { ...A.S, days: A.S.days.filter(d => d.session !== s.id && d.id !== rec.id) };
-    SL.seasonMerge(next, [rec]); A.S.days = next.days; seasonChanged(); return true;
+    SL.seasonMerge(next, [rec]); WF.dropDays(A.S.days.filter(d => d.id === rec.id && d.session !== s.id)); A.S.days = next.days; seasonChanged(); return true;
   } catch { return false; } // The same hours are already there from another source, such as a RaceReplay database.
 }
 async function addDays(files) {
@@ -251,13 +252,13 @@ R.season = () => {
   const file = h('details', { class: 'card', id: 'season-file', style: 'order:9' }, h('summary', {}, 'Seizoensbestand en import'),
     h('div', { class: 'bar' }, field('Seizoensnaam', h('input', { type: 'text', id: 's-name', value: S.name, style: 'width:220px', onchange: e => { S.name = e.target.value; seasonChanged(); } })),
       h('button', { class: 'primary', disabled: !A.D || A.demo ? '' : null, onclick: () => { addDay(); show('season'); } }, A.D && !A.demo ? `Voeg ${dstr(A.D.sum.t0).slice(0, 10)} toe` : 'Huidige dag toevoegen'), h('button', { onclick: () => $('#s-batch').click() }, 'Meerdere dagen toevoegen…'), h('input', { type: 'file', id: 's-batch', hidden: '', multiple: '', accept: '.csv,.xml,.txt,.log,.pol', onchange: async e => { const fs = [...e.target.files]; if (fs.length) { banner(fs.length + ' bestanden verwerken…'); await addDays(fs); show('season'); } } }), h('button', { onclick: openSeasonFile }, 'Seizoen of RaceReplay-import openen…'), h('button', { onclick: saveSeasonFile }, A.fh ? 'Opslaan als…' : 'Seizoen opslaan…'), fin0,
-      h('button', { class: 'danger', onclick: () => { if (!st.clear) { st.clear = true; show('season'); return; } st.clear = false; A.S.days = A.S.days.filter(d => !days.includes(d)); A.fh = null; seasonChanged(); show('season'); } }, st.clear ? 'Nogmaals klikken om ' + days.length + ' dagen van ' + Boats.name() + ' te wissen' : 'Seizoen van deze boot wissen')),
+      h('button', { class: 'danger', onclick: () => { if (!st.clear) { st.clear = true; show('season'); return; } st.clear = false; A.S.days = A.S.days.filter(d => !days.includes(d)); WF.dropDays(days); A.fh = null; seasonChanged(); show('season'); } }, st.clear ? 'Nogmaals klikken om ' + days.length + ' dagen van ' + Boats.name() + ' te wissen' + (WF.synced() ? ', ook op je andere computers' : '') : 'Seizoen van deze boot wissen')),
     h('p', { class: 'muted', id: 's-saved' }, A.sSaved || ''), others ? h('p', { class: 'muted' }, 'Een opgeslagen seizoensbestand bevat ook de ' + others + (others === 1 ? ' dag' : ' dagen') + ' van je andere boten.') : null,
     h('p', { class: 'muted' }, 'RaceReplay-import: de fasetabel (.xlsx, .csv of .txt) of T_Phase uit Access als CSV. Bewaar je ruwe logs zelf voor herberekening.'));
   c.append(file); c.firstChild.before(c.querySelector('.page-head')); WF.seasonTodo(c);
   if (!days.length) { c.append(card(null, h('p', { class: 'muted' }, 'Je sessies komen hier vanzelf in zodra je ze opent. Een RaceReplay-database lees je in bij Seizoensbestand en import.'))); return; }
   // days
-  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', ''], days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.desc || '', /^notset$/i.test(d.location || '') ? '' : d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || d.src || '', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); if (d.session) { (WF.library.seasonSkip ||= []).push(d.session); WF.touch(); } seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
+  c.append(card('Sessies', table(['Gebruik', 'Datum', 'Beschrijving', 'Locatie', 'Fases', 'TWS', 'Zeilen', 'Polar', ''], days.map(d => [h('input', { type: 'checkbox', 'aria-label': 'Gebruik ' + d.date, checked: A.sOff.has(d.id) ? null : '', onchange: e => { e.target.checked ? A.sOff.delete(d.id) : A.sOff.add(d.id); seasonChanged(false); show('season'); } }), { t: d.date, c: 'b' }, d.desc || '', /^notset$/i.test(d.location || '') ? '' : d.location || '', d.phases.length, d.sum && fin(d.sum.tws) ? `${f1(d.sum.twsMin, 0)}–${f1(d.sum.twsMax, 0)} kn` : '', (d.sum && d.sum.sails || []).join(', '), d.polar || d.src || '', h('button', { class: 'mini danger', onclick: () => { S.days.splice(S.days.indexOf(d), 1); WF.dropDays([d]); if (d.session) { (WF.library.seasonSkip ||= []).push(d.session); WF.touch(); } seasonChanged(); show('season'); } }, 'Verwijderen')]), 'num')));
   if (!on.length) return;
   withScope('season', () => {
     // trend
@@ -336,7 +337,7 @@ async function boot() {
   else window.addEventListener('resize',fitCharts);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {if(th==='auto')show(A.tab);});
   A.chart = store.get('saillens-chart'); if (!A.chart || A.chart.type !== 'sailchart') A.chart = SL.newChart(); A.chart.shapes = A.chart.shapes || []; A.chart.cells = A.chart.cells || {};
-  A.S = SL.newSeason(); A.sOff = new Set(); try { const saved = await idb.get('season'); if (saved) { if (saved.app !== 'SailLens' || !Array.isArray(saved.days) || (saved.version != null && ![1, 2].includes(saved.version))) throw new Error('Unsupported season format'); SL.seasonMerge(A.S, saved.days); A.S.name = saved.name || 'Season'; A.sSaved = 'Loaded from this browser.'; } } catch (error) { A.sSaved = 'Could not restore browser data: ' + error.message; } seasonChanged(false);
+  A.S = SL.newSeason(); A.sOff = new Set(); try { const saved = await idb.get('season'); if (saved) { if (saved.app !== 'SailLens' || !Array.isArray(saved.days) || (saved.version != null && ![1, 2].includes(saved.version))) throw new Error('Unsupported season format'); SL.seasonMerge(A.S, saved.days); A.S.name = saved.name || 'Season'; A.sSaved = 'Loaded from this browser.'; } } catch (error) { A.seasonFailed = true; A.sSaved = 'Could not restore browser data: ' + error.message; } seasonChanged(false);
   await WF.init();
 }
 document.addEventListener('DOMContentLoaded', boot);
