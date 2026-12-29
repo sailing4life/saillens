@@ -76,7 +76,7 @@
       });
       // Ask the browser not to clear this site's storage when the disk fills up.
       globalThis.navigator?.storage?.persist?.().catch(() => {});
-      say(''); changed?.(); await sync();
+      pending = true; say(''); changed?.(); await sync();
     }
     async function logout() {
       clearTimeout(timer);
@@ -133,7 +133,7 @@
       for (const e of state.entries) {
         if (!e.gone || currentId() === e.id || !sessions().some(s => s.id === e.id)) continue;
         const record = await cloud.record(e.id);
-        if (record?.revision && record.remote.id === e.remote.id && !cloud.waiting(e.id, record)) { await forget(e.id); changed?.(); }
+        if (record?.remote.id === e.remote.id && cloud.clean(e.id, record)) { await forget(e.id); changed?.(); }
       }
     }
     /* Keep a copy of every session here, so that the work goes on without a connection. */
@@ -144,7 +144,7 @@
         if (removing.has(e.id) || currentId() === e.id) continue;
         if (!sessions().some(s => s.id === e.id)) { list.push(e); continue; }
         const record = await cloud.record(e.id);
-        if (record?.remote.id === e.remote.id && record.revision < e.rev && !cloud.waiting(e.id, record)) list.push(e);
+        if (record?.remote.id === e.remote.id && record.revision < e.rev && cloud.clean(e.id, record)) list.push(e);
       }
       list.sort((a, b) => (b.start || 0) - (a.start || 0)); room = true;
       for (const [i, e] of list.entries()) {
@@ -190,6 +190,7 @@
             if (!old || next.rev > old.rev) { await setEntries([next]); await push(); }
           }
           await clearGone(); await download();
+          if (!settled) pending = true;
           say(room ? '' : 'Er is weinig ruimte in deze browser. Oudere sessies blijven op de site en worden opgehaald als je ze opent.');
         } catch (err) {
           if (err.status === 401 || err.status === 404) { // The team password was changed.
@@ -209,11 +210,15 @@
         await locked(async () => {
           const old = entry(id); if (!old || old.removed === removed) return;
           await setEntries([{...old, removed, gone: removed && gone, n: old.n + 1}]);
+          // A session that is put back brings its season day along.
+          const day = state.docs.find(e => e.id === 'day:' + id);
+          if (!removed && old.gone && day?.removed) { base.delete(day.id); settled = false; await setDocs([{...day, removed: false, n: day.n + 1}]); }
         });
       } finally { removing.delete(id); }
       await sync();
     }
     // Boats, season days or reports changed here.
+    const dayRemoved = id => !!state?.remote && state.docs.some(e => e.id === 'day:' + id && e.removed);
     function noticed() { settled = false; if (state?.remote && hosted()) { pending = true; schedule(); progress?.(); } }
     async function init() {
       state = await db.get(KEY) || null; if (state) state.docs ||= [];
@@ -221,10 +226,10 @@
       const revisit = () => { if (state?.remote && !running && !document.hidden && navigator.onLine !== false) schedule(500); };
       window.addEventListener('online', revisit); window.addEventListener('focus', revisit);
       window.setInterval(revisit, 60000);
-      if (state?.remote) changed?.();
+      pending = !!state?.remote; if (pending) changed?.();
       if (navigator.onLine !== false) await sync().catch(() => {});
     }
-    return {init, login, logout, sync, setRemoved, noticed, entry, entries: live, hosted,
+    return {init, login, logout, sync, setRemoved, noticed, dayRemoved, entry, entries: live, hosted,
       committed(id) { const s = sessions().find(x => x.id === id); if (s && mine(s) && state?.remote) { pending = true; schedule(); } },
       uploaded() { if (state?.remote && !running) schedule(500); },
       info: () => ({active: !!state?.remote, online: live().length, removed: (state?.remote ? state.entries : []).filter(e => e.removed),

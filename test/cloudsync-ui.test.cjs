@@ -244,6 +244,18 @@ test('after the team login every computer has the same sessions by itself', asyn
   a.run("show('manage')"); [...a.w.document.querySelectorAll('details tbody tr')].find(r => /Dag 13/.test(r.textContent)).querySelector('button').click();
   await until(() => listed(a).some(r => /Dag 13.*Gesynchroniseerd/.test(r)), 'put back');
 
+  // Deleted elsewhere while this computer has work that never got through: that work stays.
+  await visit(b, () => b.run("WF.library.sessions.some(s=>s.name==='Dag 13')"), 'put back on the second computer');
+  await b.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 13').id)"); b.env.offline = true;
+  await b.run("WF.session.name='Dag 13 van B'; WF.touch(); WF.persist()");
+  await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 13').id)"); await a.run("WF.session.name='Dag 13 van A'; WF.touch(); WF.persist()"); await saved(a);
+  b.env.offline = false; await b.onlineDialog(); await b.click('Nu synchroniseren');
+  await until(() => b.button('Online versie ophalen en lokale kopie bewaren'), 'conflict'); await b.click('Sluiten');
+  await a.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)"); await b.run("WF.open(WF.library.sessions.find(s=>s.name==='Dag 12 finale').id)");
+  a.run("WF.confirmForget(WF.library.sessions.find(s=>s.name==='Dag 13 van A'))"); await a.click('Sessie verwijderen');
+  await visit(b, () => listed(b).some(r => /Dag 13 van B.*Alleen hier/.test(r)), 'the deletion arriving'); await pause(1500);
+  assert.ok(listed(b).some(r => /Dag 13 van B/.test(r)), 'unsent work is not deleted');
+
   b.run("show('manage')"); await b.click('Uitloggen');
   await until(() => b.$('#team-password'), 'logged out');
   assert.ok(listed(b).some(r => /Dag 11/.test(r)), 'local sessions stay');
@@ -288,9 +300,11 @@ test('boats, polars, season days and regatta reports are the same on every compu
   await visit(a, () => a.run('A.S.days.length') === 1, 'a day lost here without being removed returns');
   await saved(a); assert.equal(b.run('A.S.days.length'), 1);
 
+  assert.equal(a.run("WF.dayRemoved('s1')"), true);
   // A new browser gets everything from the site.
   const c = await browser(t, origin); await login(c);
   await until(() => c.run("A.S.days.length===1 && WF.library.boats[0]?.baseline==='H5000 van B' && WF.regattas.list().length===1"), 'a third computer');
+  assert.equal(c.run("WF.dayRemoved('s1')"), true, 'opening the session there does not bring the removed day back');
   for (const x of [a, b, c]) assert.deepEqual(x.env.errors, []);
 });
 

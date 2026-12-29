@@ -3368,6 +3368,8 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       else { previousId=currentId(); render(); }
     }
     return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, fetchQuietly, record:binding,
+      // Nothing here that the site does not have: no unsent edit and no unresolved conflict.
+      clean:(id,record) => !!record?.revision && !conflicts.has(id) && !needsUpload(id,record),
       waiting:(id,record) => !conflicts.has(id) && needsUpload(id,record)};
   }
   SL.createCloudSessions = createCloudSessions;
@@ -3573,7 +3575,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       });
       // Ask the browser not to clear this site's storage when the disk fills up.
       globalThis.navigator?.storage?.persist?.().catch(() => {});
-      say(''); changed?.(); await sync();
+      pending = true; say(''); changed?.(); await sync();
     }
     async function logout() {
       clearTimeout(timer);
@@ -3630,7 +3632,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       for (const e of state.entries) {
         if (!e.gone || currentId() === e.id || !sessions().some(s => s.id === e.id)) continue;
         const record = await cloud.record(e.id);
-        if (record?.revision && record.remote.id === e.remote.id && !cloud.waiting(e.id, record)) { await forget(e.id); changed?.(); }
+        if (record?.remote.id === e.remote.id && cloud.clean(e.id, record)) { await forget(e.id); changed?.(); }
       }
     }
     /* Keep a copy of every session here, so that the work goes on without a connection. */
@@ -3641,7 +3643,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
         if (removing.has(e.id) || currentId() === e.id) continue;
         if (!sessions().some(s => s.id === e.id)) { list.push(e); continue; }
         const record = await cloud.record(e.id);
-        if (record?.remote.id === e.remote.id && record.revision < e.rev && !cloud.waiting(e.id, record)) list.push(e);
+        if (record?.remote.id === e.remote.id && record.revision < e.rev && cloud.clean(e.id, record)) list.push(e);
       }
       list.sort((a, b) => (b.start || 0) - (a.start || 0)); room = true;
       for (const [i, e] of list.entries()) {
@@ -3687,6 +3689,7 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
             if (!old || next.rev > old.rev) { await setEntries([next]); await push(); }
           }
           await clearGone(); await download();
+          if (!settled) pending = true;
           say(room ? '' : 'Er is weinig ruimte in deze browser. Oudere sessies blijven op de site en worden opgehaald als je ze opent.');
         } catch (err) {
           if (err.status === 401 || err.status === 404) { // The team password was changed.
@@ -3706,11 +3709,15 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
         await locked(async () => {
           const old = entry(id); if (!old || old.removed === removed) return;
           await setEntries([{...old, removed, gone: removed && gone, n: old.n + 1}]);
+          // A session that is put back brings its season day along.
+          const day = state.docs.find(e => e.id === 'day:' + id);
+          if (!removed && old.gone && day?.removed) { base.delete(day.id); settled = false; await setDocs([{...day, removed: false, n: day.n + 1}]); }
         });
       } finally { removing.delete(id); }
       await sync();
     }
     // Boats, season days or reports changed here.
+    const dayRemoved = id => !!state?.remote && state.docs.some(e => e.id === 'day:' + id && e.removed);
     function noticed() { settled = false; if (state?.remote && hosted()) { pending = true; schedule(); progress?.(); } }
     async function init() {
       state = await db.get(KEY) || null; if (state) state.docs ||= [];
@@ -3718,10 +3725,10 @@ Object.assign(SL, { legSpans, timeLost, starts, manTraces, windStats });
       const revisit = () => { if (state?.remote && !running && !document.hidden && navigator.onLine !== false) schedule(500); };
       window.addEventListener('online', revisit); window.addEventListener('focus', revisit);
       window.setInterval(revisit, 60000);
-      if (state?.remote) changed?.();
+      pending = !!state?.remote; if (pending) changed?.();
       if (navigator.onLine !== false) await sync().catch(() => {});
     }
-    return {init, login, logout, sync, setRemoved, noticed, entry, entries: live, hosted,
+    return {init, login, logout, sync, setRemoved, noticed, dayRemoved, entry, entries: live, hosted,
       committed(id) { const s = sessions().find(x => x.id === id); if (s && mine(s) && state?.remote) { pending = true; schedule(); } },
       uploaded() { if (state?.remote && !running) schedule(500); },
       info: () => ({active: !!state?.remote, online: live().length, removed: (state?.remote ? state.entries : []).filter(e => e.removed),
@@ -7048,7 +7055,7 @@ function addDay() {
 /* several days at once: logs, with the event file that belongs to each (matched on date) */
 /* The season follows the sessions: every new version of a day replaces the previous one. A day the user took out stays out. */
 function seasonSync() {
-  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id)) return false;
+  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id) || WF.dayRemoved(s.id)) return false;
   try {
     const rec = dayOfSession(); if (!rec) return false;
     const next = { ...A.S, days: A.S.days.filter(d => d.session !== s.id && d.id !== rec.id) };
@@ -7970,7 +7977,7 @@ const WF = (() => {
   // Sessions that were saved before the season followed them.
   function seasonMissing() {
     const days = Boats.days(), have = new Set(days.map(d => d.session)), dates = new Set(days.map(d => d.date));
-    return Boats.sessions().filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id));
+    return Boats.sessions().filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id) && !shared.dayRemoved(s.id));
   }
   function addMissing(list, back) {
     const add = btn(list.length === 1 ? 'Toevoegen' : 'Alles toevoegen', safe(async () => {
@@ -8984,7 +8991,7 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     seasonChanged(SL.nameDays(A.S.days, library.boats) > 0); show('home'); loading = false; status(); sentBoats = JSON.stringify(library.boats); await cloud.init(); await shared.init();
   }
-  return { regattas, confirmForget, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, synced: () => shared.info().active, noticed: () => shared.noticed(), dropDays, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { regattas, confirmForget, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, synced: () => shared.info().active, noticed: () => shared.noticed(), dayRemoved: id => shared.dayRemoved(id), dropDays, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();
 
 'use strict';

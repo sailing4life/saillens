@@ -362,6 +362,8 @@
       else { previousId=currentId(); render(); }
     }
     return {mount, init, sessionChanged, committed, refresh, publish, join, resolveConflict, share, fetchQuietly, record:binding,
+      // Nothing here that the site does not have: no unsent edit and no unresolved conflict.
+      clean:(id,record) => !!record?.revision && !conflicts.has(id) && !needsUpload(id,record),
       waiting:(id,record) => !conflicts.has(id) && needsUpload(id,record)};
   }
   SL.createCloudSessions = createCloudSessions;

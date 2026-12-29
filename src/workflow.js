@@ -522,7 +522,7 @@ const WF = (() => {
   // Sessions that were saved before the season followed them.
   function seasonMissing() {
     const days = Boats.days(), have = new Set(days.map(d => d.session)), dates = new Set(days.map(d => d.date));
-    return Boats.sessions().filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id));
+    return Boats.sessions().filter(s => !s.demo && s.duration > 0 && s.start != null && !have.has(s.id) && !dates.has(new Date(s.start).toISOString().slice(0, 10)) && !library.seasonSkip?.includes(s.id) && !shared.dayRemoved(s.id));
   }
   function addMissing(list, back) {
     const add = btn(list.length === 1 ? 'Toevoegen' : 'Alles toevoegen', safe(async () => {
@@ -1536,5 +1536,5 @@ const WF = (() => {
     if (library.lastSession) { try { const s = SL.validateSession(await db.get('session:' + library.lastSession)); adopt(s, process(s)); } catch (e) { banner('Laatste sessie kon niet worden geopend: ' + e.message, true); } }
     seasonChanged(SL.nameDays(A.S.days, library.boats) > 0); show('home'); loading = false; status(); sentBoats = JSON.stringify(library.boats); await cloud.init(); await shared.init();
   }
-  return { regattas, confirmForget, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, synced: () => shared.info().active, noticed: () => shared.noticed(), dropDays, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
+  return { regattas, confirmForget, switchBoat, onlineEntries: () => shared.entries(), importDay, knownDays, forget, seasonTodo, seasonMissing, synced: () => shared.info().active, noticed: () => shared.noticed(), dayRemoved: id => shared.dayRemoved(id), dropDays, usePolar, selectionBar, pairForReview, resetTime, timePanel, notes, comparison, openVersion, open, create, init, resolve, afterShow, touch, persist, importFiles, filteredPhases, phaseMatches, rangeIndices, exportProject, importProject, get session() { return session; }, get library() { return library; }, get dirty() { return dirty; }, recompute, process, snapshot, applyCalibration, objects, comparison, editBoatId: null, formulaEdit: null };
 })();

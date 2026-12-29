@@ -218,7 +218,7 @@ function addDay() {
 /* several days at once: logs, with the event file that belongs to each (matched on date) */
 /* The season follows the sessions: every new version of a day replaces the previous one. A day the user took out stays out. */
 function seasonSync() {
-  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id)) return false;
+  const s = WF.session; if (!s || !A.D || A.demo || !A.D.phases.length || WF.library.seasonSkip?.includes(s.id) || WF.dayRemoved(s.id)) return false;
   try {
     const rec = dayOfSession(); if (!rec) return false;
     const next = { ...A.S, days: A.S.days.filter(d => d.session !== s.id && d.id !== rec.id) };
